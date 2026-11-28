@@ -11,6 +11,7 @@
 #import "DOGlobalAppearance.h"
 #import "DOThemeManager.h"
 #import "DOCustomGlassMediaStore.h"
+#import "DOCustomGlassWallpaperCrop.h"
 #import "DOSettingsController.h"
 #import "Settings/DOLowPowerScheduleController.h"
 #import "Settings/DOPowerScheduleController.h"
@@ -298,6 +299,8 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 @interface DONavigationController ()
 
 @property (nonatomic) UIImageView *backgroundImageView;
+@property (nonatomic, strong) UIView *customGlassBackgroundViewport;
+@property (nonatomic, assign) DOCustomGlassWallpaperCrop customGlassWallpaperCrop;
 @property (nonatomic, strong) DOCustomGlassVideoWallpaperView *customGlassVideoWallpaperView;
 @property (nonatomic, strong) DOCustomGlassVideoWallpaperBlurView *customGlassVideoWallpaperBlurView;
 @property (nonatomic, strong) AVQueuePlayer *customGlassWallpaperPlayer;
@@ -322,6 +325,7 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 
 - (CGFloat)customGlassWallpaperEffectiveLuminanceAtNormalizedY:(CGFloat)normalizedY;
 - (void)customGlassUpdateWallpaperScrimIfNeeded;
+- (void)customGlassLayoutWallpaperImage;
 - (void)customGlassActivateVideoWallpaperWithURL:(NSURL *)videoURL;
 - (void)customGlassResumeVideoWallpaperPlayback;
 - (void)customGlassDeactivateVideoWallpaper;
@@ -417,26 +421,37 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 
     // The custom wallpaper is the supporter-gated feature boundary. Without a
     // valid license, never resurrect media left in the shared container.
-    UIImage *sourceImage = supporterVerified
-        ? DOCustomGlassNavigationResolveBackground(theme, &usingUserWallpaper)
-        : [theme image];
-    NSURL *videoURL = (supporterVerified && usingUserWallpaper) ?
-        DOCustomGlassNavigationResolveVideoURL(theme) : nil;
+    UIImage *sourceImage;
+    NSURL *videoURL;
+    @synchronized(NSUserDefaults.class) {
+        sourceImage = supporterVerified
+            ? DOCustomGlassNavigationResolveBackground(theme, &usingUserWallpaper)
+            : [theme image];
+        videoURL = (supporterVerified && usingUserWallpaper) ?
+            DOCustomGlassNavigationResolveVideoURL(theme) : nil;
+        self.customGlassWallpaperCrop = DOCustomGlassWallpaperReadCrop((usingUserWallpaper && !videoURL)
+            ? DOCustomGlassWallpaperStaticFilename() : nil);
+    }
 
     self.customGlassUsingCustomBackground = usingUserWallpaper;
     self.customGlassBackgroundSourceImage = sourceImage;
     self.customGlassBackgroundBlurGeneration = 0;
 
     self.view.backgroundColor = [UIColor blackColor];
+    UIView *backgroundViewport = [[UIView alloc] init];
+    backgroundViewport.translatesAutoresizingMaskIntoConstraints = NO;
+    backgroundViewport.userInteractionEnabled = NO;
+    backgroundViewport.clipsToBounds = YES;
+    backgroundViewport.layer.zPosition = -1;
+    self.customGlassBackgroundViewport = backgroundViewport;
+    [self.view insertSubview:backgroundViewport atIndex:0];
+
     self.backgroundImageView = [[UIImageView alloc] init];
     self.backgroundImageView.image = sourceImage;
     self.backgroundImageView.contentMode = UIViewContentModeScaleAspectFill;
-    self.backgroundImageView.translatesAutoresizingMaskIntoConstraints = NO;
     self.backgroundImageView.userInteractionEnabled = NO;
     self.backgroundImageView.clipsToBounds = YES;
-    self.backgroundImageView.layer.zPosition = -1;
-
-    [self.view insertSubview:self.backgroundImageView atIndex:0];
+    [backgroundViewport addSubview:self.backgroundImageView];
 
     DOCustomGlassVideoWallpaperView *videoView = [[DOCustomGlassVideoWallpaperView alloc] init];
     videoView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -444,7 +459,7 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
     videoView.clipsToBounds = YES;
     videoView.hidden = YES;
     videoView.layer.zPosition = -0.90;
-    [self.view insertSubview:videoView aboveSubview:self.backgroundImageView];
+    [self.view insertSubview:videoView aboveSubview:backgroundViewport];
     self.customGlassVideoWallpaperView = videoView;
 
     DOCustomGlassVideoWallpaperBlurView *videoBlurView =
@@ -489,13 +504,13 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 
     // Keep the one shared image overscanned so modal scale/push transitions
     // cannot expose a second wallpaper around the destination frame.
-    CGFloat horizontalOverscan = 48.0;
-    CGFloat verticalOverscan = 140.0;
+    CGFloat horizontalOverscan = DOCustomGlassWallpaperHorizontalOverscan;
+    CGFloat verticalOverscan = DOCustomGlassWallpaperVerticalOverscan;
     [NSLayoutConstraint activateConstraints:@[
-        [self.backgroundImageView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:-horizontalOverscan],
-        [self.backgroundImageView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:horizontalOverscan],
-        [self.backgroundImageView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:-verticalOverscan],
-        [self.backgroundImageView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:verticalOverscan],
+        [backgroundViewport.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:-horizontalOverscan],
+        [backgroundViewport.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:horizontalOverscan],
+        [backgroundViewport.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:-verticalOverscan],
+        [backgroundViewport.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:verticalOverscan],
 
         [videoView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:-horizontalOverscan],
         [videoView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:horizontalOverscan],
@@ -619,16 +634,21 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
     DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
     BOOL supporterVerified = DORHSupporterIsVerified();
     BOOL usingUserWallpaper = NO;
-    UIImage *sourceImage = supporterVerified
-        ? DOCustomGlassNavigationResolveBackground(theme, &usingUserWallpaper)
-        : [theme image];
-    NSURL *videoURL = (supporterVerified && usingUserWallpaper)
-        ? DOCustomGlassNavigationResolveVideoURL(theme) : nil;
+    UIImage *sourceImage;
+    NSURL *videoURL;
+    @synchronized(NSUserDefaults.class) {
+        sourceImage = supporterVerified
+            ? DOCustomGlassNavigationResolveBackground(theme, &usingUserWallpaper)
+            : [theme image];
+        videoURL = (supporterVerified && usingUserWallpaper)
+            ? DOCustomGlassNavigationResolveVideoURL(theme) : nil;
+        self.customGlassWallpaperCrop = DOCustomGlassWallpaperReadCrop((usingUserWallpaper && !videoURL)
+            ? DOCustomGlassWallpaperStaticFilename() : nil);
+    }
 
     self.customGlassUsingCustomBackground = usingUserWallpaper;
     self.customGlassBackgroundSourceImage = sourceImage;
     self.customGlassWallpaperScrimSourceImage = nil;
-    [self customGlassUpdateWallpaperScrimIfNeeded];
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     CGFloat blur = supporterVerified && [defaults objectForKey:DOCustomGlassNavigationBackgroundBlurKey] ?
@@ -646,7 +666,28 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
         [self customGlassActivateVideoWallpaperWithURL:videoURL];
     else
         [self customGlassDeactivateVideoWallpaper];
+    [self customGlassLayoutWallpaperImage];
+    [self customGlassUpdateWallpaperScrimIfNeeded];
     [self customGlassApplySharedBackgroundBlurIntensity:blur];
+}
+
+- (void)customGlassLayoutWallpaperImage
+{
+    CGRect frame = self.customGlassBackgroundViewport.bounds;
+    DOCustomGlassWallpaperCrop crop = self.customGlassWallpaperCrop;
+    if (self.customGlassUsingCustomBackground && !self.customGlassUsingVideoWallpaper &&
+        (crop.zoom != 1 || crop.x != 0 || crop.y != 0)) {
+        CGSize viewport = self.view.bounds.size;
+        CGSize image = self.customGlassBackgroundSourceImage.size;
+        DOCustomGlassWallpaperRect rect = DOCustomGlassWallpaperFrame(viewport.width, viewport.height,
+            image.width, image.height, crop);
+        if (rect.width > 0 && rect.height > 0) {
+            frame = CGRectMake(rect.x + DOCustomGlassWallpaperHorizontalOverscan,
+                               rect.y + DOCustomGlassWallpaperVerticalOverscan, rect.width, rect.height);
+        }
+    }
+    if (!CGRectEqualToRect(frame, self.backgroundImageView.frame))
+        self.backgroundImageView.frame = frame;
 }
 
 - (void)customGlassReplaceSharedBackgroundWithImage:(UIImage *)sourceImage
@@ -665,6 +706,8 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
     self.customGlassUsingCustomBackground = YES;
     [self customGlassDeactivateVideoWallpaper];
     self.customGlassBackgroundSourceImage = sourceImage;
+    self.customGlassWallpaperCrop = (DOCustomGlassWallpaperCrop){1, 0, 0};
+    [self customGlassLayoutWallpaperImage];
     self.customGlassWallpaperScrimSourceImage = nil;
     [self customGlassUpdateWallpaperScrimIfNeeded];
 
@@ -1096,7 +1139,8 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
                 : (dimmed ? 0.4 : 1.0);
     }];
 
-    self.backgroundImageView.userInteractionEnabled = supporterVerified ? NO : dimmed;
+    self.customGlassBackgroundViewport.userInteractionEnabled = supporterVerified ? NO : dimmed;
+    self.backgroundImageView.userInteractionEnabled = self.customGlassBackgroundViewport.userInteractionEnabled;
     self.backAction.hidden = !dimmed;
 }
 
@@ -1128,6 +1172,7 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 {
     [super viewDidLayoutSubviews];
 
+    [self customGlassLayoutWallpaperImage];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     self.customGlassWallpaperScrimLayer.frame = self.customGlassWallpaperScrimView.bounds;

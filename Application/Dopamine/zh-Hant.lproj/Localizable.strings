@@ -67,6 +67,14 @@
 "Repeat_Password_Placeholder" = "重複密碼";
 "Button_Change" = "更改";
 "Button_Cancel" = "取消";
+"Diagnostic_Title" = "分享去識別診斷";
+"Diagnostic_PreviewNotice" = "請先檢查下方內容再分享。摘要包含裝置型號、iOS 與 App 版本，以及本次工作階段辨識到的操作步驟。不會附上原始日誌、授權資料或系統分析資料。";
+"Diagnostic_ShareRaw" = "分享原始日誌（未去識別）";
+"WallpaperCrop_Title" = "調整首頁桌布";
+"WallpaperCrop_Subtitle" = "縮放照片或移動位置";
+"WallpaperCrop_Instructions" = "單指拖曳調整位置，雙指捏合縮放。";
+"WallpaperCrop_Reset" = "重設構圖";
+"WallpaperCrop_SaveFailed" = "無法儲存構圖。請確認目前的桌布及授權狀態未變更，再試一次。";
 "Button_Continue" = "繼續";
 "Duplicate_Apps_Error_Dopamine_App" = "有多個識別碼為「%@」的應用程式存在於 Dopamine 應用程式目錄（「%@」）內。無法繼續。";
 "Duplicate_Apps_Error_User_App" = "識別碼為 %@ 的應用程式存在於 Dopamine 應用程式目錄（「%@」）中，但也另外安裝於系統上。無法繼續。";

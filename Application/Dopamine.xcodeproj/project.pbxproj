@@ -309,6 +309,7 @@
 		A91611040000000000000003 /* DOCustomGlassView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DOCustomGlassView.h; sourceTree = "<group>"; };
 		A91611040000000000000004 /* DOCustomGlassMediaStore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DOCustomGlassMediaStore.h; sourceTree = "<group>"; };
 		A91611040000000000000005 /* DOCustomGlassThemeSync.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DOCustomGlassThemeSync.h; sourceTree = "<group>"; };
+		A91611040000000000000006 /* DOCustomGlassWallpaperCrop.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DOCustomGlassWallpaperCrop.h; sourceTree = "<group>"; };
 		A91611040000000000000011 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		A91611040000000000000013 /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
 		A91611040000000000000015 /* PhotosUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PhotosUI.framework; path = System/Library/Frameworks/PhotosUI.framework; sourceTree = SDKROOT; };
@@ -719,6 +720,7 @@
 				A91611040000000000000003 /* DOCustomGlassView.h */,
 				A91611040000000000000004 /* DOCustomGlassMediaStore.h */,
 				A91611040000000000000005 /* DOCustomGlassThemeSync.h */,
+				A91611040000000000000006 /* DOCustomGlassWallpaperCrop.h */,
 				042479682B66916B0082581B /* DOJailbreakButton.h */,
 				042479862B66916B0082581B /* DOJailbreakButton.m */,
 				042479822B66916B0082581B /* DOHeaderView.h */,

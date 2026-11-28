@@ -90,6 +90,14 @@
 "Password_Auth_Required" = "Authentication is required to change your mobile password.";
 "Button_Change" = "Change";
 "Button_Cancel" = "Cancel";
+"Diagnostic_Title" = "Share Redacted Diagnostics";
+"Diagnostic_PreviewNotice" = "Review before sharing. Includes the device model, iOS and app versions, and recognized stages from this session. No raw logs, license data, or system analytics are attached.";
+"Diagnostic_ShareRaw" = "Share Raw Logs (Not Redacted)";
+"WallpaperCrop_Title" = "Adjust Home Wallpaper";
+"WallpaperCrop_Subtitle" = "Zoom or reposition your photo";
+"WallpaperCrop_Instructions" = "Drag to reposition. Pinch to zoom.";
+"WallpaperCrop_Reset" = "Reset Framing";
+"WallpaperCrop_SaveFailed" = "Couldn’t save the framing. Make sure the selected wallpaper and authorization haven’t changed, then try again.";
 "Button_Continue" = "Continue";
 
 // Duplicate Apps Errors

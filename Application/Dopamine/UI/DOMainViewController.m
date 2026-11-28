@@ -1852,7 +1852,9 @@ static BOOL DOHomeEntranceConsumed = NO;
         NSError *error;
         BOOL didRemove = NO;
         BOOL showLogs = YES;
+        [[DOUIManager sharedInstance] beginDiagnosticAttempt];
         [jailbreaker runWithError:&error didRemoveJailbreak:&didRemove showLogs:&showLogs];
+        [[DOUIManager sharedInstance] finishDiagnosticAttemptWithError:error didRemove:didRemove];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error && showLogs) {
                 [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"Jailbreak failed with error: %@", error] debug:NO];

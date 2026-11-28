@@ -11,9 +11,56 @@
 #import "DOTheme.h"
 #import "NSString+Version.h"
 #import <pthread.h>
+#import <sys/utsname.h>
 
 // 关闭远程版本检测；改为 YES 即可恢复原有检测与发布信息请求。
 static const BOOL DOVersionUpdateCheckEnabled = NO;
+
+// The report emits fixed tokens only, never the matching log itself.
+static NSString *DODiagnosticStage(NSString *message)
+{
+    static NSDictionary<NSString *, NSString *> *stages;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSDictionary<NSString *, NSString *> *localized = @{
+            @"Patchfinding": @"prepare-system-info",
+            @"Building Phys R/W Primitive": @"prepare-runtime",
+            @"Cleaning Up Exploits": @"runtime-cleanup",
+            @"Elevating Privileges": @"initialize-privileges",
+            @"Loading BaseBin TrustCache": @"load-base-components",
+            @"Initializing Environment": @"initialize-environment",
+            @"Hiding Jailbreak": @"configure-environment",
+            @"Removing Jailbreak": @"remove-environment",
+        };
+        NSMutableDictionary<NSString *, NSString *> *map = [@{
+            @"Updating BaseBin": @"update-base-components",
+            @"Downloading Bootstrap": @"download-bootstrap",
+            @"Extracting Bootstrap": @"extract-bootstrap",
+            @"Finalizing Bootstrap": @"finalize-bootstrap",
+            @"Updating Bundled Packages": @"update-bundled-packages",
+            @"Updating Symlinks": @"update-environment-links",
+        } mutableCopy];
+        for (NSString *key in [localized.allKeys sortedArrayUsingSelector:@selector(compare:)])
+            map[DOLocalizedString(key)] = localized[key];
+        stages = [map copy];
+    });
+    return stages[message];
+}
+
+static NSString *DODiagnosticPublicField(id value, NSString *pattern)
+{
+    if (![value isKindOfClass:NSString.class] || ![value length] || [value length] > 40)
+        return @"unknown";
+    NSString *text = value;
+    NSRange match = [text rangeOfString:pattern options:NSRegularExpressionSearch];
+    return NSEqualRanges(match, NSMakeRange(0, text.length)) ? text : @"unknown";
+}
+
+@interface DOUIManager ()
+@property (nonatomic, copy) NSString *diagnosticStatus;
+@property (nonatomic, copy) NSString *diagnosticError;
+@property (nonatomic, strong) NSMutableArray<NSString *> *diagnosticStages;
+@end
 
 @implementation DOUIManager
 
@@ -224,6 +271,14 @@ static const BOOL DOVersionUpdateCheckEnabled = NO;
     [_logLock lock];
 
     [self.logRecord addObject:log];
+    if (!debug && !update && self.diagnosticStages && [self.diagnosticStatus isEqualToString:@"running"]) {
+        NSString *stage = DODiagnosticStage(log);
+        if (stage && ![self.diagnosticStages.lastObject isEqualToString:stage]) {
+            if (self.diagnosticStages.count == 12)
+                [self.diagnosticStages removeObjectAtIndex:0];
+            [self.diagnosticStages addObject:stage];
+        }
+    }
 
     BOOL isDebug = self.logView.class == DODebugLogView.class;
     if (debug && !isDebug) {
@@ -258,6 +313,117 @@ static const BOOL DOVersionUpdateCheckEnabled = NO;
     activityViewController.popoverPresentationController.sourceView = sourceView;
     activityViewController.popoverPresentationController.sourceRect = sourceView.bounds;
     [[UIApplication sharedApplication].keyWindow.rootViewController presentViewController:activityViewController animated:YES completion:nil];
+}
+
+- (void)beginDiagnosticAttempt
+{
+    [_logLock lock];
+    self.diagnosticStages = [NSMutableArray array];
+    self.diagnosticStatus = @"running";
+    self.diagnosticError = nil;
+    [_logLock unlock];
+}
+
+- (void)finishDiagnosticAttemptWithError:(NSError *)error didRemove:(BOOL)didRemove
+{
+    [_logLock lock];
+    self.diagnosticStatus = error ? @"failed" : (didRemove ? @"removed" : @"ready-for-userspace-reboot");
+    self.diagnosticError = nil;
+    if (error) {
+        NSString *category = nil;
+        if ([error.domain isEqualToString:@"JBErrorDomain"])
+            category = @"jailbreak";
+        else if ([error.domain isEqualToString:@"BootstrapErrorDomain"])
+            category = @"bootstrap";
+        else if ([error.domain isEqualToString:@"RootHide"])
+            category = @"roothide";
+        else if ([error.domain isEqualToString:NSPOSIXErrorDomain])
+            category = @"posix";
+        else if ([error.domain isEqualToString:NSURLErrorDomain])
+            category = @"network";
+        self.diagnosticError = category && error.code >= -65535 && error.code <= 65535
+            ? [NSString stringWithFormat:@"%@ / %ld", category, (long)error.code] : @"other / omitted";
+    }
+    [_logLock unlock];
+}
+
+- (NSString *)diagnosticSummary
+{
+    [_logLock lock];
+    NSString *status = self.diagnosticStatus ?: @"not-recorded-in-this-session";
+    NSString *error = self.diagnosticError ?: @"none-recorded";
+    NSArray<NSString *> *stages = [self.diagnosticStages copy];
+    [_logLock unlock];
+
+    NSOperatingSystemVersion ios = NSProcessInfo.processInfo.operatingSystemVersion;
+    struct utsname info;
+    NSString *model = uname(&info) == 0 ? [NSString stringWithUTF8String:info.machine] : nil;
+    DOEnvironmentManager *environment = [DOEnvironmentManager sharedManager];
+    NSBundle *bundle = NSBundle.mainBundle;
+    return [NSString stringWithFormat:
+        @"Dopamine RootHide Diagnostic (v1)\niOS: %ld.%ld.%ld\nDevice model: %@\nApp version: %@\nApp build: %@\nSource revision: %@\nLast operation (this session): %@\nRecent stages: %@\nError category/code: %@",
+        (long)ios.majorVersion, (long)ios.minorVersion, (long)ios.patchVersion,
+        DODiagnosticPublicField(model, @"(?:iPhone|iPad|iPod)[0-9]{1,3},[0-9]{1,3}"),
+        DODiagnosticPublicField([bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], @"[0-9]{1,5}(?:\\.[0-9]{1,5}){0,3}"),
+        DODiagnosticPublicField([bundle objectForInfoDictionaryKey:@"CFBundleVersion"], @"[0-9]{1,5}(?:\\.[0-9]{1,5}){0,3}"),
+        DODiagnosticPublicField(environment.nightlyHash, @"[A-Fa-f0-9]{7,40}"), status,
+        stages.count ? [stages componentsJoinedByString:@" → "] : @"none-recorded", error];
+}
+
+- (void)presentDiagnosticPreviewFromController:(UIViewController *)controller
+{
+    if (controller.presentedViewController || !controller.viewIfLoaded.window)
+        return;
+    NSString *summary = [self diagnosticSummary];
+    UIViewController *preview = [[UIViewController alloc] init];
+    preview.title = DOLocalizedString(@"Diagnostic_Title");
+    preview.view.backgroundColor = UIColor.systemBackgroundColor;
+
+    UILabel *notice = [[UILabel alloc] init];
+    notice.text = DOLocalizedString(@"Diagnostic_PreviewNotice");
+    notice.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    notice.adjustsFontForContentSizeCategory = YES;
+    notice.textColor = UIColor.secondaryLabelColor;
+    notice.numberOfLines = 0;
+
+    UITextView *text = [[UITextView alloc] init];
+    text.text = summary;
+    text.editable = NO;
+    text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    text.adjustsFontForContentSizeCategory = YES;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[notice, text]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 8.0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [preview.view addSubview:stack];
+    UILayoutGuide *safe = preview.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12.0],
+        [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8.0],
+    ]];
+
+    __weak UIViewController *weakPreview = preview;
+    preview.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithTitle:DOLocalizedString(@"Button_Close") image:nil primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [weakPreview dismissViewControllerAnimated:YES completion:nil];
+    }] menu:nil];
+    preview.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+        initWithTitle:nil image:[UIImage systemImageNamed:@"square.and.arrow.up"] primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        UIViewController *presenter = weakPreview;
+        if (!presenter || presenter.presentedViewController)
+            return;
+        UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
+        activity.popoverPresentationController.barButtonItem = presenter.navigationItem.rightBarButtonItem;
+        [presenter presentViewController:activity animated:YES completion:nil];
+    }] menu:nil];
+    preview.navigationItem.rightBarButtonItem.accessibilityLabel = DOLocalizedString(@"Button_Share");
+
+    // Retain the failure screen and let the user return after sharing.
+    UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:preview];
+    modal.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [controller presentViewController:modal animated:YES completion:nil];
 }
 
 - (void)completeJailbreak

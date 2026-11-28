@@ -1,5 +1,6 @@
 #import "DOCustomGlassView.h"
 #import "DOCustomGlassMediaStore.h"
+#import "DOCustomGlassWallpaperCrop.h"
 #import "DOGlobalAppearance.h"
 #import "DOUIManager.h"
 #import "DOSupporterLicense.h"
@@ -558,6 +559,177 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     return button;
 }
 
+@interface DOCustomGlassWallpaperEditor : UIViewController <UIGestureRecognizerDelegate>
+@property(nonatomic, copy) NSString *filename;
+@property(nonatomic, strong) UIImage *photo;
+@property(nonatomic, assign) DOCustomGlassWallpaperCrop crop;
+@property(nonatomic, copy) dispatch_block_t didSave;
+@property(nonatomic, strong) UIView *previewArea;
+@property(nonatomic, strong) UIView *viewport;
+@property(nonatomic, strong) UIImageView *photoView;
+@property(nonatomic, strong) UIPinchGestureRecognizer *pinch;
+@property(nonatomic, assign) CGPoint lastPinchCenter;
+@property(nonatomic, assign) CGSize lastPinchViewportSize;
+@end
+
+@implementation DOCustomGlassWallpaperEditor
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1.0];
+    self.title = DOLocalizedString(@"WallpaperCrop_Title");
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(saveCrop)];
+
+    UILabel *instructions = [[UILabel alloc] init];
+    instructions.text = DOLocalizedString(@"WallpaperCrop_Instructions");
+    instructions.textAlignment = NSTextAlignmentCenter;
+    instructions.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    instructions.adjustsFontForContentSizeCategory = YES;
+    instructions.numberOfLines = 0;
+    instructions.textColor = UIColor.secondaryLabelColor;
+
+    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
+    [reset setTitle:DOLocalizedString(@"WallpaperCrop_Reset") forState:UIControlStateNormal];
+    [reset addTarget:self action:@selector(resetCrop) forControlEvents:UIControlEventTouchUpInside];
+    [reset.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+
+    self.previewArea = [[UIView alloc] init];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.previewArea, instructions, reset]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 8.0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+        [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-4.0],
+    ]];
+
+    self.viewport = [[UIView alloc] init];
+    self.viewport.clipsToBounds = YES;
+    self.viewport.layer.cornerRadius = 12.0;
+    [self.previewArea addSubview:self.viewport];
+    self.photoView = [[UIImageView alloc] initWithImage:self.photo];
+    self.photoView.contentMode = UIViewContentModeScaleToFill;
+    [self.viewport addSubview:self.photoView];
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
+    pan.maximumNumberOfTouches = 1;
+    [self.viewport addGestureRecognizer:pan];
+    self.pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(zoom:)];
+    self.pinch.delegate = self;
+    [self.viewport addGestureRecognizer:self.pinch];
+}
+
+- (CGSize)homeViewportSize
+{
+    // The shared background fills the scene's root window, not the editor's
+    // safe area or the portion left over below its navigation bar.
+    UIWindow *window = self.view.window;
+    return window ? window.bounds.size : self.view.bounds.size;
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    CGSize home = [self homeViewportSize];
+    CGSize area = self.previewArea.bounds.size;
+    if (home.width <= 0 || home.height <= 0 || area.width <= 0 || area.height <= 0)
+        return;
+    CGFloat scale = MIN(area.width / home.width, area.height / home.height);
+    CGSize preview = CGSizeMake(home.width * scale, home.height * scale);
+    self.viewport.frame = CGRectMake((area.width - preview.width) / 2, (area.height - preview.height) / 2,
+                                     preview.width, preview.height);
+    [self layoutPhoto];
+}
+
+- (void)layoutPhoto
+{
+    CGSize home = [self homeViewportSize];
+    if (home.width <= 0)
+        return;
+    CGFloat scale = CGRectGetWidth(self.viewport.bounds) / home.width;
+    CGSize size = self.photo.size;
+    DOCustomGlassWallpaperRect frame = DOCustomGlassWallpaperFrame(home.width, home.height,
+                                                                  size.width, size.height, self.crop);
+    self.photoView.frame = CGRectMake(frame.x * scale, frame.y * scale, frame.width * scale, frame.height * scale);
+}
+
+- (void)moveFrom:(CGPoint)previous to:(CGPoint)current scale:(CGFloat)zoom
+{
+    CGSize home = [self homeViewportSize], image = self.photo.size;
+    CGFloat width = CGRectGetWidth(self.viewport.bounds);
+    if (width <= 0)
+        return;
+    CGFloat ratio = home.width / width;
+    self.crop = DOCustomGlassWallpaperMove(home.width, home.height, image.width, image.height, self.crop,
+                                           previous.x * ratio, previous.y * ratio,
+                                           current.x * ratio, current.y * ratio, zoom);
+    [self layoutPhoto];
+}
+
+- (void)drag:(UIPanGestureRecognizer *)gesture
+{
+    if (gesture.state != UIGestureRecognizerStateChanged)
+        return;
+    CGPoint delta = [gesture translationInView:self.viewport];
+    [gesture setTranslation:CGPointZero inView:self.viewport];
+    if (self.pinch.state != UIGestureRecognizerStateBegan && self.pinch.state != UIGestureRecognizerStateChanged)
+        [self moveFrom:CGPointZero to:delta scale:1.0];
+}
+
+- (void)zoom:(UIPinchGestureRecognizer *)gesture
+{
+    CGPoint center = [gesture locationInView:self.viewport];
+    CGSize viewportSize = self.viewport.bounds.size;
+    if (gesture.state == UIGestureRecognizerStateChanged && gesture.numberOfTouches == 2 &&
+        CGSizeEqualToSize(viewportSize, self.lastPinchViewportSize))
+        [self moveFrom:self.lastPinchCenter to:center scale:gesture.scale];
+    self.lastPinchCenter = center;
+    self.lastPinchViewportSize = viewportSize;
+    gesture.scale = 1.0;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
+{
+    return gesture == self.pinch && other.view == self.viewport && [other isKindOfClass:UIPanGestureRecognizer.class];
+}
+
+- (void)resetCrop
+{
+    self.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
+    [self layoutPhoto];
+}
+
+- (void)cancel
+{
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)saveCrop
+{
+    if (DORHSupporterIsVerified() && DOCustomGlassWallpaperWriteCrop(self.filename, self.crop)) {
+        if (self.didSave)
+            self.didSave();
+        [self dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"WallpaperCrop_Title")
+        message:DOLocalizedString(@"WallpaperCrop_SaveFailed") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Supporter_OK")
+                                             style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+@end
+
 @interface DOCustomGlassThemeSettingsViewController () <PHPickerViewControllerDelegate>
 
 @property(nonatomic, strong) NSProgress *wallpaperImport;
@@ -574,6 +746,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @property UISlider *glassTintSlider;
 @property UIView *wallpaperPlaybackRateRow;
 @property UISegmentedControl *wallpaperPlaybackRateControl;
+@property UIView *wallpaperCropRow;
 
 @property UILabel *backgroundBlurValueLabel;
 @property UILabel *glassBlurValueLabel;
@@ -707,8 +880,11 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     [row.contentView addSubview:chevronView];
     [row.contentView addSubview:button];
 
+    // Let UIStackView collapse optional rows without a required-height conflict.
+    NSLayoutConstraint *rowHeight = [row.heightAnchor constraintEqualToConstant:(isPad ? 76.0 : 70.0)];
+    rowHeight.priority = UILayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
-        [row.heightAnchor constraintEqualToConstant:(isPad ? 76.0 : 70.0)],
+        rowHeight,
 
         [iconView.leadingAnchor constraintEqualToAnchor:row.contentView.leadingAnchor constant:18.0],
         [iconView.centerYAnchor constraintEqualToAnchor:row.contentView.centerYAnchor],
@@ -1029,6 +1205,34 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
     });
 }
 
+- (void)presentWallpaperCropEditor
+{
+    if (![self requireCustomGlassSupporterAuthorization] || !DORHSupporterIsVerified())
+        return;
+
+    DOCustomGlassWallpaperEditor *editor = [[DOCustomGlassWallpaperEditor alloc] init];
+    @synchronized(NSUserDefaults.class) {
+        editor.filename = DOCustomGlassWallpaperStaticFilename();
+        if (editor.filename) {
+            editor.photo = DOCustomGlassMediaStoreLoadWallpaper();
+            editor.crop = DOCustomGlassWallpaperReadCrop(editor.filename);
+        }
+    }
+    if (!editor.photo)
+        return;
+
+    __weak typeof(self) weakSelf = self;
+    editor.didSave = ^{
+        [UIApplication.sharedApplication ignoreSnapshotOnNextApplicationLaunch];
+        [weakSelf.navigationController customGlassRefreshSharedBackground];
+        [NSNotificationCenter.defaultCenter postNotificationName:DOCustomGlassThemeDidChangeNotification object:nil];
+    };
+    UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:editor];
+    modal.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    modal.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:modal animated:YES completion:nil];
+}
+
 - (void)presentCustomGlassBackgroundPicker
 {
     if (![self requireCustomGlassSupporterAuthorization])
@@ -1285,6 +1489,14 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                                                       action:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
         [weakSelf presentCustomGlassBackgroundPicker];
     }]]];
+
+    self.wallpaperCropRow = [self themeRowWithTitle:DOLocalizedString(@"WallpaperCrop_Title")
+        subtitle:DOLocalizedString(@"WallpaperCrop_Subtitle") imageName:@"crop"
+        action:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            [weakSelf presentWallpaperCropEditor];
+        }]];
+    self.wallpaperCropRow.hidden = YES;
+    [contentStack addArrangedSubview:self.wallpaperCropRow];
 
     UIView *appearanceSpacer = [[UIView alloc] init];
     [contentStack addArrangedSubview:appearanceSpacer];
@@ -1543,6 +1755,7 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
     }
     if (self.wallpaperPlaybackRateRow)
         self.wallpaperPlaybackRateRow.hidden = ![self.navigationController customGlassIsUsingVideoWallpaper];
+    self.wallpaperCropRow.hidden = !(self.supporterAuthorizationVerified && DOCustomGlassWallpaperStaticFilename());
 }
 
 - (void)refreshThemePageFromPersistedState

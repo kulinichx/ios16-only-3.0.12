@@ -89,6 +89,14 @@
 /*Password_Auth_Required*/
 "Button_Change" = "修改";
 "Button_Cancel" = "取消";
+"Diagnostic_Title" = "分享脱敏诊断";
+"Diagnostic_PreviewNotice" = "请先核对下方内容再分享。摘要包含设备型号、iOS 与 App 版本，以及本次会话识别到的操作阶段。不会附上原始日志、授权资料或系统分析数据。";
+"Diagnostic_ShareRaw" = "分享原始日志（未脱敏）";
+"WallpaperCrop_Title" = "调整首页壁纸";
+"WallpaperCrop_Subtitle" = "缩放照片或移动位置";
+"WallpaperCrop_Instructions" = "单指拖动调整位置，双指捏合缩放。";
+"WallpaperCrop_Reset" = "重置构图";
+"WallpaperCrop_SaveFailed" = "未能保存构图。请确认当前壁纸和授权状态未变更，再重试。";
 "Button_Continue" = "继续";
 
 // Duplicate Apps Errors

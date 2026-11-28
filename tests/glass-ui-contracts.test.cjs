@@ -16,6 +16,7 @@ const components = read(ui + 'DOCustomGlassView.m');
 const material = read(ui + 'DOCustomGlassView.h');
 const media = read(ui + 'DOCustomGlassMediaStore.h');
 const sync = read(ui + 'DOCustomGlassThemeSync.h');
+const wallpaperCrop = read(ui + 'DOCustomGlassWallpaperCrop.h');
 const environment = read('Application/Dopamine/Jailbreak/DOEnvironmentManager.m');
 const project = read('Application/Dopamine.xcodeproj/project.pbxproj');
 const startup = read('Application/Dopamine/main.m');
@@ -35,7 +36,9 @@ function fingerprint(source) {
 test('homepage action wiring preserves the baseline except for the removed A8-only notice', () => {
   // The iOS 16 projection removes only the A8 CPU lookup and notice append.
   assert.equal(
-    fingerprint(section(main, '- (void)startJailbreak', '-(void)setupUpdateAvailable:')),
+    fingerprint(section(main, '- (void)startJailbreak', '-(void)setupUpdateAvailable:')
+      .replace(/^        \[\[DOUIManager sharedInstance\] beginDiagnosticAttempt\];\r?\n/m, '')
+      .replace(/^        \[\[DOUIManager sharedInstance\] finishDiagnosticAttemptWithError:error didRemove:didRemove\];\r?\n/m, '')),
     'af93af210e873720636064bcc8f1e51685810675db6d7fd0b23e31b8a1ce089a',
   );
   assert.doesNotMatch(main, /CPUFAMILY_ARM_TYPHOON|Respring_Required_Notice_A8/);
@@ -43,6 +46,39 @@ test('homepage action wiring preserves the baseline except for the removed A8-on
     fingerprint(section(main, '- (NSString *)jailbreakButtonTitle', '// 读取含休眠时间')),
     '7a31c112fb7259e68c18924acb3834ed220ffe23ba2be8993f6ba4fc92d1ba88',
   );
+});
+
+test('diagnostics share the preview snapshot and never forward raw logs or error payloads', () => {
+  const manager = read(ui + 'DOUIManager.m');
+  const raw = read(ui + 'Log/DOLogCrashViewController.m');
+  const attempt = section(main, '- (void)startJailbreak', '-(void)setupUpdateAvailable:');
+  assert.ok(attempt.indexOf('beginDiagnosticAttempt') < attempt.indexOf('runWithError:'));
+  assert.ok(attempt.indexOf('finishDiagnosticAttemptWithError:') > attempt.indexOf('runWithError:'));
+  const filter = section(manager, 'static NSString *DODiagnosticStage', '@interface DOUIManager ()');
+  assert.match(filter, /return stages\[message\];/);
+  assert.match(filter, /NSEqualRanges\(match, NSMakeRange\(0, text.length\)\)/);
+  const record = section(manager, '- (void)sendLog:(NSString*)log debug:(BOOL)debug update:(BOOL)update', '- (void)sendLog:(NSString*)log debug:(BOOL)debug\n');
+  assert.match(record, /if \(!debug && !update/);
+  assert.match(record, /diagnosticStages.count == 12/);
+  assert.match(record, /diagnosticStages addObject:stage/);
+  const summary = section(manager, '- (void)beginDiagnosticAttempt', '- (void)completeJailbreak');
+  assert.match(summary, /category && error.code >= -65535/);
+  assert.match(summary, /@"other \/ omitted"/);
+  assert.match(summary, /@"not-recorded-in-this-session"/);
+  assert.match(summary, /text.text = summary;/);
+  assert.match(summary, /text.editable = NO/);
+  assert.match(summary, /actionWithHandler:\^.*\{[\s\S]*?initWithActivityItems:@\[summary\]/);
+  assert.match(summary, /UIModalPresentationOverFullScreen/);
+  assert.doesNotMatch(summary, /logRecord|localizedDescription|userInfo|NSUserDefaults|UIPasteboard|NSURLSession|identifierForVendor|Analytics|shareLogRecordFromView/);
+  assert.match(raw, /Diagnostic_ShareRaw/);
+  assert.match(raw, /presentDiagnosticPreviewFromController:weakSelf/);
+  assert.match(raw, /if \(!self.isMovingFromParentViewController[\s\S]*?return;[\s\S]*?exit\(0\)/);
+  assert.match(settings, /presentDiagnosticPreviewFromController:self/);
+  for (const locale of ['en', 'zh-CN', 'zh-Hans', 'zh-Hant']) {
+    const strings = read(`Application/Dopamine/${locale}.lproj/Localizable.strings`);
+    for (const key of ['Title', 'PreviewNotice', 'ShareRaw'])
+      assert.equal([...strings.matchAll(new RegExp(`^"Diagnostic_${key}"\\s*=`, 'gm'))].length, 1);
+  }
 });
 
 test('glass presentation keeps shared materials and does not use the retired Metal overlay', () => {
@@ -287,6 +323,80 @@ test('shared wallpaper handles images, video and Live Photo with persisted speed
   assert.match(material, /WallpaperPlaybackRateDefault = 0\.65/);
 });
 
+test('static wallpaper editor and shared background use the same crop geometry', () => {
+  const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
+  const present = section(components, '- (void)presentWallpaperCropEditor', '- (void)presentCustomGlassBackgroundPicker');
+  assert.match(editor, /pan\.maximumNumberOfTouches = 1/);
+  assert.match(editor, /UIPinchGestureRecognizer alloc/);
+  assert.match(editor, /DOCustomGlassWallpaperMove\(/);
+  assert.match(editor, /DOCustomGlassWallpaperFrame\(/);
+  assert.match(editor, /- \(void\)resetCrop\s*\{\s*self\.crop = \(DOCustomGlassWallpaperCrop\)\{1, 0, 0\}/);
+  assert.doesNotMatch(section(editor, '- (void)cancel', '- (void)saveCrop'), /Commit|WriteCrop|didSave/);
+  assert.match(editor, /DORHSupporterIsVerified\(\) && DOCustomGlassWallpaperWriteCrop\(self\.filename, self\.crop\)/);
+  assert.match(present, /requireCustomGlassSupporterAuthorization/);
+  assert.match(present, /DOCustomGlassWallpaperStaticFilename\(\)/);
+  assert.match(present, /customGlassRefreshSharedBackground/);
+  assert.match(wallpaperCrop, /WallpaperVideoFilenameKey\]\.length\)\s*return nil/);
+  assert.match(wallpaperCrop, /\[filename isEqual:entry\[@"filename"\]\]/);
+  assert.match(wallpaperCrop, /!\[filename isEqualToString:DOCustomGlassWallpaperStaticFilename\(\)\]/);
+  assert.match(wallpaperCrop, /DOCustomGlassThemeSyncCommitChanges/);
+  const layout = section(navigation, '- (void)customGlassLayoutWallpaperImage\n{', '- (void)customGlassReplaceSharedBackgroundWithImage:');
+  assert.match(layout, /customGlassUsingCustomBackground && !self\.customGlassUsingVideoWallpaper/);
+  assert.match(layout, /DOCustomGlassWallpaperFrame\(/);
+  assert.match(navigation, /viewDidLayoutSubviews[\s\S]*?\[self customGlassLayoutWallpaperImage\][\s\S]*?\[self customGlassUpdateWallpaperScrimIfNeeded\]/);
+  for (const locale of ['en', 'zh-CN', 'zh-Hans', 'zh-Hant']) {
+    const strings = read(`Application/Dopamine/${locale}.lproj/Localizable.strings`);
+    for (const key of ['Title', 'Subtitle', 'Instructions', 'Reset', 'SaveFailed'])
+      assert.match(strings, new RegExp(`"WallpaperCrop_${key}"\\s*=`));
+  }
+});
+
+test('native wallpaper geometry clamps edges and keeps the pinch focus across zoom', {
+  skip: process.platform === 'win32' ? 'Requires a C compiler on Linux/macOS.' : false,
+}, () => {
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-wallpaper-geometry-'));
+  try {
+    const file = path.join(directory, 'crop.c'), binary = path.join(directory, 'crop');
+    fs.writeFileSync(file, `
+#include "DOCustomGlassWallpaperCrop.h"
+#include <assert.h>
+static int close_enough(double a, double b) { return fabs(a-b) < 0.00001; }
+int main(void) {
+    DOCustomGlassWallpaperCrop base = {1, 0, 0};
+    DOCustomGlassWallpaperRect old = DOCustomGlassWallpaperFrame(390, 844, 1080, 1920, base);
+    assert(close_enough(old.y, -140) && close_enough(old.height, 1124));
+    DOCustomGlassWallpaperCrop pinch = DOCustomGlassWallpaperMove(390, 844, 1080, 1920, base,
+        150, 380, 170, 350, 2);
+    DOCustomGlassWallpaperRect next = DOCustomGlassWallpaperFrame(390, 844, 1080, 1920, pinch);
+    assert(close_enough(pinch.zoom, 2));
+    assert(close_enough((150-old.x)/old.width, (170-next.x)/next.width));
+    assert(close_enough((380-old.y)/old.height, (350-next.y)/next.height));
+    DOCustomGlassWallpaperCrop edge = DOCustomGlassWallpaperMove(390, 844, 1080, 1920, pinch,
+        0, 0, 1e5, -1e5, 20);
+    assert(edge.zoom == 4 && edge.x == 1 && edge.y == -1);
+    for (int portrait = 0; portrait <= 1; ++portrait) {
+        double w = portrait ? 390 : 1194, h = portrait ? 844 : 834;
+        for (int x = -1; x <= 1; ++x) for (int y = -1; y <= 1; ++y) {
+            DOCustomGlassWallpaperRect r = DOCustomGlassWallpaperFrame(w, h, 1920, 1080,
+                (DOCustomGlassWallpaperCrop){edge.zoom, x, y});
+            assert(r.x <= -48 + 1e-5 && r.x + r.width >= w + 48 - 1e-5);
+            assert(r.y <= -140 + 1e-5 && r.y + r.height >= h + 140 - 1e-5);
+        }
+    }
+    assert(DOCustomGlassWallpaperFrame(0, 844, 1080, 1920, base).width == 0);
+    DOCustomGlassWallpaperCrop invalid = DOCustomGlassWallpaperNormalize((DOCustomGlassWallpaperCrop){NAN, INFINITY, -2});
+    assert(invalid.zoom == 1 && invalid.x == 0 && invalid.y == -1);
+    return 0;
+}`);
+    execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-I', path.join(root, ui), file, '-lm', '-o', binary]);
+    execFileSync(binary);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('video wallpaper skips full-screen blur and pauses outside the active foreground', () => {
   const blur = section(
     navigation,
@@ -458,6 +568,8 @@ test('native Foundation media transactions preserve old files on write failure a
       .replace('#import <UIKit/UIKit.h>', '')
       .replace('#import "DOCustomGlassThemeSync.h"', '')
       .replace(/\bNSUserDefaults\b/g, 'TestDefaults').replace(/^#pragma once$/gm, '');
+    const cropStore = wallpaperCrop.replace('#import "DOCustomGlassMediaStore.h"', '')
+      .replace(/\bNSUserDefaults\b/g, 'TestDefaults').replace(/^#pragma once$/gm, '');
     const source = `#import <Foundation/Foundation.h>
 static NSString *testRoot;
 static NSString *suite;
@@ -486,6 +598,7 @@ void otherRelease(NSString *filename);
 static NSData *UIImageJPEGRepresentation(UIImage *image, double quality) { return image.data; }
 ${theme}
 ${store}
+${cropStore}
 #define CHECK(value) do { if (!(value)) { fprintf(stderr, "check failed at line %d\\n", __LINE__); return 1; } } while (0)
 static NSProgress *request(void) { return [NSProgress progressWithTotalUnitCount:1]; }
 static UIImage *image(NSString *text) { return [UIImage imageWithData:[text dataUsingEncoding:NSUTF8StringEncoding]]; }
@@ -511,6 +624,7 @@ int main(int argc, char **argv) { @autoreleasepool {
   CHECK(DOCustomGlassMediaStoreSaveWallpaperVideo(movie, image(@"poster"), request(), NULL));
   NSString *poster = [defaults stringForKey:DOCustomGlassMediaStoreWallpaperFilenameKey];
   NSString *video = [defaults stringForKey:DOCustomGlassMediaStoreWallpaperVideoFilenameKey];
+  CHECK(!DOCustomGlassWallpaperWriteCrop(poster, ((DOCustomGlassWallpaperCrop){2, 0, 0})));
   NSDictionary *external = [NSDictionary dictionaryWithContentsOfFile:DOCustomGlassThemeSyncPath()];
   CHECK([external[DOCustomGlassMediaStoreWallpaperFilenameKey] isEqual:poster]);
   CHECK([external[DOCustomGlassMediaStoreWallpaperVideoFilenameKey] isEqual:video]);
@@ -546,8 +660,19 @@ int main(int argc, char **argv) { @autoreleasepool {
   CHECK([[defaults stringForKey:DOCustomGlassMediaStoreWallpaperFilenameKey] isEqual:winner]);
   CHECK(exists(winner) && exists(avatar) && !exists(poster) && !exists(video));
   CHECK(![defaults objectForKey:DOCustomGlassMediaStoreWallpaperVideoFilenameKey]);
+  CHECK(DOCustomGlassWallpaperReadCrop(winner).zoom == 1);
+  CHECK(DOCustomGlassWallpaperWriteCrop(winner, ((DOCustomGlassWallpaperCrop){2, 0.5, -0.25})));
+  DOCustomGlassWallpaperCrop selected = DOCustomGlassWallpaperReadCrop(winner);
+  CHECK(selected.zoom == 2 && selected.x == 0.5 && selected.y == -0.25);
+  CHECK(DOCustomGlassWallpaperReadCrop(poster).zoom == 1);
+  CHECK(!DOCustomGlassWallpaperWriteCrop(poster, ((DOCustomGlassWallpaperCrop){3, 0, 0})));
+  DOCustomGlassThemeSyncDirectory = [testRoot stringByAppendingPathComponent:@"blocked"];
+  CHECK(!DOCustomGlassWallpaperWriteCrop(winner, ((DOCustomGlassWallpaperCrop){3, 0, 0})));
+  CHECK(DOCustomGlassWallpaperReadCrop(winner).zoom == 2);
+  DOCustomGlassThemeSyncDirectory = goodDirectory;
   DOCustomGlassThemeSyncFlush();
   external = [NSDictionary dictionaryWithContentsOfFile:DOCustomGlassThemeSyncPath()];
+  CHECK([external[DOCustomGlassWallpaperCropKey][@"filename"] isEqual:winner]);
   CHECK([external[DOCustomGlassMediaStoreWallpaperFilenameKey] isEqual:winner]);
   CHECK(!external[DOCustomGlassMediaStoreWallpaperVideoFilenameKey]);
 

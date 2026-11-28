@@ -45,19 +45,35 @@
         [header.heightAnchor constraintEqualToConstant:70]
     ]];
 
-    __block DOActionMenuButton *shareButton;
-    UIAction *shareAction = [UIAction actionWithTitle:DOLocalizedString(@"Button_Share") image:[UIImage systemImageNamed:@"square.and.arrow.up" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]] identifier:@"share" handler:^(__kindof UIAction * _Nonnull action) {
-        [[DOUIManager sharedInstance] shareLogRecordFromView:shareButton];
-    }];
-    shareButton = [DOActionMenuButton buttonWithAction:shareAction chevron:NO];
+    __weak typeof(self) weakSelf = self;
+    UIButton *diagnosticButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [diagnosticButton addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [[DOUIManager sharedInstance] presentDiagnosticPreviewFromController:weakSelf];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [diagnosticButton setTitle:DOLocalizedString(@"Diagnostic_Title") forState:UIControlStateNormal];
 
-    shareButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:shareButton];
+    __block __weak DOActionMenuButton *rawShareButton;
+    UIAction *shareAction = [UIAction actionWithTitle:DOLocalizedString(@"Diagnostic_ShareRaw") image:[UIImage systemImageNamed:@"square.and.arrow.up" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]] identifier:@"share" handler:^(__kindof UIAction * _Nonnull action) {
+        UIView *sourceView = rawShareButton;
+        if (sourceView)
+            [[DOUIManager sharedInstance] shareLogRecordFromView:sourceView];
+    }];
+    DOActionMenuButton *shareButton = [DOActionMenuButton buttonWithAction:shareAction chevron:NO];
+    rawShareButton = shareButton;
+
+    UIStackView *shareActions = [[UIStackView alloc] initWithArrangedSubviews:@[diagnosticButton, shareButton]];
+    shareActions.axis = UILayoutConstraintAxisVertical;
+    shareActions.alignment = UIStackViewAlignmentCenter;
+    shareActions.spacing = 4.0;
+    shareActions.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:shareActions];
 
     [NSLayoutConstraint activateConstraints:@[
-        [shareButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [shareActions.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [shareActions.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [diagnosticButton.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [shareButton.heightAnchor constraintEqualToConstant:30],
-        [shareButton.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-30]
+        [shareActions.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8]
     ]];
 
     {
@@ -71,7 +87,7 @@
         [_logView.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:-12],
         [_logView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
         [_logView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-        [_logView.bottomAnchor constraintEqualToAnchor:shareButton.topAnchor constant:-10]
+        [_logView.bottomAnchor constraintEqualToAnchor:shareActions.topAnchor constant:-10]
     ]];
 
     NSArray *reverseLog = [[[DOUIManager sharedInstance] logRecord] reverseObjectEnumerator].allObjects;
@@ -85,6 +101,9 @@
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    // A diagnostic preview or share sheet is not a request to leave this screen.
+    if (!self.isMovingFromParentViewController && !self.isBeingDismissed && !self.navigationController.isBeingDismissed)
+        return;
     [[UIApplication sharedApplication] performSelector:@selector(suspend)];
     [NSThread sleepForTimeInterval:0.3];
     exit(0);

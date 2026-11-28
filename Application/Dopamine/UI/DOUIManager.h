@@ -31,6 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)completeJailbreak;
 - (void)startLogCapture;
 - (void)shareLogRecordFromView:(UIView *)sourceView;
+- (void)beginDiagnosticAttempt;
+- (void)finishDiagnosticAttemptWithError:(nullable NSError *)error didRemove:(BOOL)didRemove;
+- (void)presentDiagnosticPreviewFromController:(UIViewController *)controller;
 - (BOOL)isUpdateAvailable;
 - (BOOL)environmentUpdateAvailable;
 - (NSArray *)getLatestReleases;
