@@ -90,16 +90,43 @@ static inline DOCustomGlassWallpaperCrop DOCustomGlassWallpaperReadCrop(NSString
     return (DOCustomGlassWallpaperCrop){1, 0, 0};
 }
 
+static inline NSDictionary *DOCustomGlassWallpaperCropEntry(NSString *filename, DOCustomGlassWallpaperCrop crop)
+{
+    crop = DOCustomGlassWallpaperNormalize(crop);
+    return @{@"filename": filename, @"zoom": @(crop.zoom), @"x": @(crop.x), @"y": @(crop.y)};
+}
+
+static inline BOOL DOCustomGlassWallpaperSaveNewPhoto(UIImage *image, DOCustomGlassWallpaperCrop crop,
+                                                     NSProgress *request)
+{
+    if (!request || request.cancelled)
+        return NO;
+    NSString *filename = DOCustomGlassMediaStoreStageImage(image, @"wallpaper", NULL);
+    if (!filename)
+        return NO;
+    // Publish the new file and its framing together; a failed commit leaves
+    // the old wallpaper (including a possible video) and its crop untouched.
+    NSDictionary *changes = @{
+        DOCustomGlassMediaStoreWallpaperFilenameKey: filename,
+        DOCustomGlassMediaStoreWallpaperVideoFilenameKey: NSNull.null,
+        DOCustomGlassWallpaperCropKey: DOCustomGlassWallpaperCropEntry(filename, crop),
+    };
+    if (!DOCustomGlassMediaStoreCommit(changes, request)) {
+        DOCustomGlassMediaStoreRemoveFile(filename);
+        return NO;
+    }
+    return YES;
+}
+
 static inline BOOL DOCustomGlassWallpaperWriteCrop(NSString *filename, DOCustomGlassWallpaperCrop crop)
 {
     @synchronized(NSUserDefaults.class) {
         // Never apply an old editor session to a wallpaper replaced during import.
         if (!filename.length || ![filename isEqualToString:DOCustomGlassWallpaperStaticFilename()])
             return NO;
-        crop = DOCustomGlassWallpaperNormalize(crop);
-        return DOCustomGlassThemeSyncCommitChanges(@{DOCustomGlassWallpaperCropKey: @{
-            @"filename": filename, @"zoom": @(crop.zoom), @"x": @(crop.x), @"y": @(crop.y),
-        }});
+        return DOCustomGlassThemeSyncCommitChanges(@{
+            DOCustomGlassWallpaperCropKey: DOCustomGlassWallpaperCropEntry(filename, crop),
+        });
     }
 }
 #endif

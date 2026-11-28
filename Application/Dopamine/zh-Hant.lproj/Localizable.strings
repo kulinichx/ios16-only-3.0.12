@@ -74,6 +74,7 @@
 "WallpaperCrop_Subtitle" = "縮放照片或移動位置";
 "WallpaperCrop_Instructions" = "單指拖曳調整位置，雙指捏合縮放。";
 "WallpaperCrop_Reset" = "重設構圖";
+"WallpaperCrop_Apply" = "設為桌布";
 "WallpaperCrop_SaveFailed" = "無法儲存構圖。請確認目前的桌布及授權狀態未變更，再試一次。";
 "Button_Continue" = "繼續";
 "Duplicate_Apps_Error_Dopamine_App" = "有多個識別碼為「%@」的應用程式存在於 Dopamine 應用程式目錄（「%@」）內。無法繼續。";

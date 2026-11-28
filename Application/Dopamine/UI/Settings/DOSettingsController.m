@@ -656,16 +656,6 @@
             }
         }
 
-        PSSpecifier *diagnosticGroup = [PSSpecifier emptyGroupSpecifier];
-        [specifiers addObject:diagnosticGroup];
-        PSSpecifier *diagnostic = [PSSpecifier preferenceSpecifierNamed:@"" target:self set:nil get:nil detail:nil cell:PSStaticTextCell edit:nil];
-        [diagnostic setProperty:@"Diagnostic_Title" forKey:@"title"];
-        [diagnostic setProperty:[DOButtonCell class] forKey:@"cellClass"];
-        [diagnostic setProperty:buttonHeight forKey:@"height"];
-        [diagnostic setProperty:@"doc.text" forKey:@"image"];
-        [diagnostic setProperty:@"diagnosticPreviewPressed" forKey:@"action"];
-        [specifiers addObject:diagnostic];
-
         _specifiers = specifiers;
     }
     return _specifiers;
@@ -1291,11 +1281,6 @@
     };
 
     confirmAction();
-}
-
-- (void)diagnosticPreviewPressed
-{
-    [[DOUIManager sharedInstance] presentDiagnosticPreviewFromController:self];
 }
 
 @end

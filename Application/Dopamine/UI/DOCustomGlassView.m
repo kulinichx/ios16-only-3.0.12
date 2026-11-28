@@ -562,6 +562,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @interface DOCustomGlassWallpaperEditor : UIViewController <UIGestureRecognizerDelegate>
 @property(nonatomic, copy) NSString *filename;
 @property(nonatomic, strong) UIImage *photo;
+@property(nonatomic, strong) NSProgress *importRequest;
 @property(nonatomic, assign) DOCustomGlassWallpaperCrop crop;
 @property(nonatomic, copy) dispatch_block_t didSave;
 @property(nonatomic, strong) UIView *previewArea;
@@ -581,8 +582,11 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     self.title = DOLocalizedString(@"WallpaperCrop_Title");
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
-        initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(saveCrop)];
+    self.navigationItem.rightBarButtonItem = self.importRequest
+        ? [[UIBarButtonItem alloc] initWithTitle:DOLocalizedString(@"WallpaperCrop_Apply")
+            style:UIBarButtonItemStyleDone target:self action:@selector(saveCrop)]
+        : [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave
+            target:self action:@selector(saveCrop)];
 
     UILabel *instructions = [[UILabel alloc] init];
     instructions.text = DOLocalizedString(@"WallpaperCrop_Instructions");
@@ -710,12 +714,37 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 
 - (void)cancel
 {
+    [self.importRequest cancel];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)saveCrop
 {
-    if (DORHSupporterIsVerified() && DOCustomGlassWallpaperWriteCrop(self.filename, self.crop)) {
+    if (self.importRequest && DORHSupporterIsVerified()) {
+        self.navigationItem.leftBarButtonItem.enabled = NO;
+        self.navigationItem.rightBarButtonItem.enabled = NO;
+        self.view.userInteractionEnabled = NO;
+        UIImage *photo = self.photo;
+        NSProgress *request = self.importRequest;
+        DOCustomGlassWallpaperCrop crop = self.crop;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            BOOL saved = DORHSupporterIsVerified() && DOCustomGlassWallpaperSaveNewPhoto(photo, crop, request);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.navigationItem.leftBarButtonItem.enabled = YES;
+                self.navigationItem.rightBarButtonItem.enabled = YES;
+                self.view.userInteractionEnabled = YES;
+                [self finishSavingCrop:saved];
+            });
+        });
+        return;
+    }
+    [self finishSavingCrop:!self.importRequest && DORHSupporterIsVerified() &&
+        DOCustomGlassWallpaperWriteCrop(self.filename, self.crop)];
+}
+
+- (void)finishSavingCrop:(BOOL)saved
+{
+    if (saved) {
         if (self.didSave)
             self.didSave();
         [self dismissViewControllerAnimated:YES completion:nil];
@@ -1205,6 +1234,14 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
     });
 }
 
+- (void)presentWallpaperEditor:(DOCustomGlassWallpaperEditor *)editor
+{
+    UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:editor];
+    modal.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    modal.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:modal animated:YES completion:nil];
+}
+
 - (void)presentWallpaperCropEditor
 {
     if (![self requireCustomGlassSupporterAuthorization] || !DORHSupporterIsVerified())
@@ -1227,10 +1264,7 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
         [weakSelf.navigationController customGlassRefreshSharedBackground];
         [NSNotificationCenter.defaultCenter postNotificationName:DOCustomGlassThemeDidChangeNotification object:nil];
     };
-    UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:editor];
-    modal.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    modal.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:modal animated:YES completion:nil];
+    [self presentWallpaperEditor:editor];
 }
 
 - (void)presentCustomGlassBackgroundPicker
@@ -1254,10 +1288,16 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
 {
-    [picker dismissViewControllerAnimated:YES completion:nil];
-
     PHPickerResult *result = results.firstObject;
-    if (!result || !DORHSupporterIsVerified())
+    __weak typeof(self) weakSelf = self;
+    [picker dismissViewControllerAnimated:YES completion:^{
+        [weakSelf importWallpaperPickerResult:result];
+    }];
+}
+
+- (void)importWallpaperPickerResult:(PHPickerResult *)result
+{
+    if (!result || !self.view.window || !DORHSupporterIsVerified())
         return;
 
     NSProgress *request = [NSProgress progressWithTotalUnitCount:1];
@@ -1298,13 +1338,19 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                 return;
             }
 
-            if (!DORHSupporterIsVerified()) {
-                finishWallpaperImport(NO);
-                return;
-            }
-
-            BOOL saved = DOCustomGlassMediaStoreSaveWallpaper((UIImage *)object, request, NULL);
-            finishWallpaperImport(saved);
+            UIImage *photo = (UIImage *)object;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                DOCustomGlassThemeSettingsViewController *settings = weakSelf;
+                if (request.cancelled || !settings.view.window || settings.presentedViewController ||
+                    settings.navigationController.topViewController != settings || !DORHSupporterIsVerified())
+                    return;
+                DOCustomGlassWallpaperEditor *editor = [[DOCustomGlassWallpaperEditor alloc] init];
+                editor.photo = photo;
+                editor.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
+                editor.importRequest = request;
+                editor.didSave = ^{ finishWallpaperImport(YES); };
+                [settings presentWallpaperEditor:editor];
+            });
         }];
     };
 

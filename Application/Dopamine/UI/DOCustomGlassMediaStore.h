@@ -337,7 +337,12 @@ static inline BOOL DOCustomGlassMediaStoreCommit(NSDictionary<NSString *, id> *c
 
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSMutableArray<NSString *> *replacedFiles = [NSMutableArray array];
-        for (NSString *key in changes) {
+        NSArray<NSString *> *fileKeys = @[DOCustomGlassMediaStoreAvatarFilenameKey,
+                                         DOCustomGlassMediaStoreWallpaperFilenameKey,
+                                         DOCustomGlassMediaStoreWallpaperVideoFilenameKey];
+        for (NSString *key in fileKeys) {
+            if (!changes[key])
+                continue;
             NSString *old = [defaults stringForKey:key];
             if (old && ![old isEqual:changes[key]])
                 [replacedFiles addObject:old];
@@ -347,9 +352,7 @@ static inline BOOL DOCustomGlassMediaStoreCommit(NSDictionary<NSString *, id> *c
 
         // A file shared by two references must survive until both release it.
         NSMutableSet *referenced = [NSMutableSet set];
-        for (NSString *key in @[DOCustomGlassMediaStoreAvatarFilenameKey,
-                                DOCustomGlassMediaStoreWallpaperFilenameKey,
-                                DOCustomGlassMediaStoreWallpaperVideoFilenameKey]) {
+        for (NSString *key in fileKeys) {
             NSString *filename = [defaults stringForKey:key];
             if (filename)
                 [referenced addObject:filename];
@@ -358,7 +361,8 @@ static inline BOOL DOCustomGlassMediaStoreCommit(NSDictionary<NSString *, id> *c
             if (![referenced containsObject:filename])
                 DOCustomGlassMediaStoreRemoveFile(filename);
         }
-        for (id value in changes.allValues) {
+        for (NSString *key in fileKeys) {
+            id value = changes[key];
             if ([value isKindOfClass:NSString.class])
                 DOCustomGlassMediaStoreReleaseFilename(value);
         }
@@ -447,26 +451,6 @@ static inline UIImage *DOCustomGlassMediaStoreLoadWallpaper(void)
 {
     return DOCustomGlassMediaStoreLoadImageForDefaultsKey(
         DOCustomGlassMediaStoreWallpaperFilenameKey);
-}
-
-static inline BOOL DOCustomGlassMediaStoreSaveWallpaper(UIImage *image, NSProgress *request,
-                                                        UIImage **persistedImage)
-{
-    if (!request || request.cancelled)
-        return NO;
-    UIImage *decodedImage = nil;
-    NSString *filename = DOCustomGlassMediaStoreStageImage(image, @"wallpaper", &decodedImage);
-    if (!filename)
-        return NO;
-    NSDictionary *changes = @{DOCustomGlassMediaStoreWallpaperFilenameKey: filename,
-                             DOCustomGlassMediaStoreWallpaperVideoFilenameKey: NSNull.null};
-    if (!DOCustomGlassMediaStoreCommit(changes, request)) {
-        DOCustomGlassMediaStoreRemoveFile(filename);
-        return NO;
-    }
-    if (persistedImage)
-        *persistedImage = decodedImage;
-    return YES;
 }
 
 static inline BOOL DOCustomGlassMediaStoreSaveWallpaperVideo(NSURL *sourceURL,

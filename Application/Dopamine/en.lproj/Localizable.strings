@@ -97,6 +97,7 @@
 "WallpaperCrop_Subtitle" = "Zoom or reposition your photo";
 "WallpaperCrop_Instructions" = "Drag to reposition. Pinch to zoom.";
 "WallpaperCrop_Reset" = "Reset Framing";
+"WallpaperCrop_Apply" = "Set Wallpaper";
 "WallpaperCrop_SaveFailed" = "Couldn’t save the framing. Make sure the selected wallpaper and authorization haven’t changed, then try again.";
 "Button_Continue" = "Continue";
 
