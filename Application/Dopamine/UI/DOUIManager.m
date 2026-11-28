@@ -405,20 +405,26 @@ static NSString *DODiagnosticPublicField(id value, NSString *pattern)
     ]];
 
     __weak UIViewController *weakPreview = preview;
-    preview.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
-        initWithTitle:DOLocalizedString(@"Button_Close") image:nil primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+    UIButtonConfiguration *closeConfiguration = [UIButtonConfiguration plainButtonConfiguration];
+    closeConfiguration.title = DOLocalizedString(@"Button_Close");
+    UIButton *close = [UIButton buttonWithConfiguration:closeConfiguration primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
         [weakPreview dismissViewControllerAnimated:YES completion:nil];
-    }] menu:nil];
-    preview.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
-        initWithTitle:nil image:[UIImage systemImageNamed:@"square.and.arrow.up"] primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+    }]];
+    UIButtonConfiguration *shareConfiguration = [UIButtonConfiguration plainButtonConfiguration];
+    shareConfiguration.image = [UIImage systemImageNamed:@"square.and.arrow.up"];
+    UIButton *share = [UIButton buttonWithConfiguration:shareConfiguration primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
         UIViewController *presenter = weakPreview;
         if (!presenter || presenter.presentedViewController)
             return;
         UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[summary] applicationActivities:nil];
-        activity.popoverPresentationController.barButtonItem = presenter.navigationItem.rightBarButtonItem;
+        UIView *anchor = presenter.navigationItem.rightBarButtonItem.customView;
+        activity.popoverPresentationController.sourceView = anchor;
+        activity.popoverPresentationController.sourceRect = anchor.bounds;
         [presenter presentViewController:activity animated:YES completion:nil];
-    }] menu:nil];
-    preview.navigationItem.rightBarButtonItem.accessibilityLabel = DOLocalizedString(@"Button_Share");
+    }]];
+    share.accessibilityLabel = DOLocalizedString(@"Button_Share");
+    preview.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:close];
+    preview.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:share];
 
     // Retain the failure screen and let the user return after sharing.
     UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:preview];
