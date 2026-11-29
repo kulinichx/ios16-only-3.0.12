@@ -611,6 +611,32 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     return button;
 }
 
+- (UIButton *)wallpaperIcon:(NSString *)symbol action:(SEL)action
+{
+    // Only the top controls have material capsules. Bottom controls use the
+    // symbol itself, with a clear 44-point hit target in either appearance.
+    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+    configuration.background = [UIBackgroundConfiguration clearConfiguration];
+    configuration.baseForegroundColor = UIColor.whiteColor;
+    configuration.contentInsets = NSDirectionalEdgeInsetsZero;
+    UIImageSymbolConfiguration *symbolConfiguration =
+        [UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightRegular];
+    if ([symbol isEqualToString:@"ellipsis.circle.fill"]) {
+        // Palette order: dots, then the filled circle. Fixed colors do not
+        // inherit the app's light/dark Glass appearance.
+        symbolConfiguration = [symbolConfiguration configurationByApplyingConfiguration:
+            [UIImageSymbolConfiguration configurationWithPaletteColors:@[UIColor.blackColor, UIColor.whiteColor]]];
+    }
+    configuration.image = [UIImage systemImageNamed:symbol withConfiguration:symbolConfiguration];
+    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button.heightAnchor constraintEqualToConstant:44.0].active = YES;
+    [button.widthAnchor constraintEqualToConstant:44.0].active = YES;
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:button];
+    return button;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -642,12 +668,12 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 
     UIButton *cancel = [self controlWithTitle:DOLocalizedString(@"WallpaperCrop_Cancel") symbol:nil action:@selector(cancel)];
     UIButton *done = [self controlWithTitle:DOLocalizedString(@"WallpaperCrop_Done") symbol:nil action:@selector(saveCrop)];
-    UIButton *replace = [self controlWithTitle:nil symbol:@"photo.on.rectangle.angled" action:@selector(replaceCurrentWallpaper)];
+    UIButton *replace = [self wallpaperIcon:@"photo.on.rectangle.angled" action:@selector(replaceCurrentWallpaper)];
     self.doneButton = done;
     self.replaceButton = replace;
     replace.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_Replace");
     replace.enabled = self.replaceWallpaper != nil;
-    self.moreButton = [self controlWithTitle:nil symbol:@"ellipsis" action:nil];
+    self.moreButton = [self wallpaperIcon:@"ellipsis.circle.fill" action:nil];
     self.moreButton.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_More");
     self.moreButton.showsMenuAsPrimaryAction = YES;
     [self updateActionsMenu];
@@ -883,8 +909,13 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 
 - (void)showPhotoInLibrary
 {
-    if (DORHSupporterIsVerified() && DOCustomGlassPhotoOpenOriginal(self.assetIdentifier)) return;
-    [self showFailure:DOLocalizedString(@"WallpaperCrop_LocateFailed")];
+    NSError *error = nil;
+    if (!DORHSupporterIsVerified()) return;
+    if (DOCustomGlassPhotoOpenOriginalWithError(self.assetIdentifier, &error)) return;
+    NSString *diagnostic = [NSString stringWithFormat:DOLocalizedString(@"WallpaperCrop_LocateDiagnostic"),
+        error.domain ?: @"PhotoNavigation", (long)error.code];
+    [self showFailure:[NSString stringWithFormat:@"%@\n\n%@",
+        DOLocalizedString(@"WallpaperCrop_LocateFailed"), diagnostic]];
 }
 
 - (void)replaceCurrentWallpaper

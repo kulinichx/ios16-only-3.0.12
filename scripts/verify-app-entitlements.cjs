@@ -15,6 +15,8 @@ function verifyAppEntitlements(entitlements, info) {
     'preserve the existing platform application entitlement');
   assert.equal(entitlements['com.apple.private.security.no-sandbox'], true,
     'preserve the existing sandbox exemption');
+  assert.equal(entitlements['com.apple.springboard.opensensitiveurl'], true,
+    'the original-photo route requires the signed sensitive-URL capability');
   assert.equal(entitlements['com.apple.developer.team-identifier'], undefined,
     'do not invent a signing team for the TrollStore build');
 }

@@ -103,6 +103,7 @@
 "WallpaperCrop_ShowInLibrary" = "Show Photo in Library";
 "WallpaperCrop_TogglePreview" = "Toggle Home Preview";
 "WallpaperCrop_Loading" = "Loading photo";
+"WallpaperCrop_LocateDiagnostic" = "Diagnostic: %@ (%ld)";
 "WallpaperCrop_LocateFailed" = "Couldn’t locate the original photo. It may have been deleted, or this system version may not support opening it. Your wallpaper is unchanged.";
 "WallpaperCrop_Replace" = "Change Wallpaper";
 "WallpaperCrop_Apply" = "Set Wallpaper";

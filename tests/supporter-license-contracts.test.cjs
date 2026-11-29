@@ -139,6 +139,7 @@ test('packaged entitlement verifier rejects missing, broad or mismatched keychai
     'keychain-access-groups': [info.CFBundleIdentifier],
     'platform-application': true,
     'com.apple.private.security.no-sandbox': true,
+    'com.apple.springboard.opensensitiveurl': true,
   };
   assert.doesNotThrow(() => verifyAppEntitlements(valid, info));
   for (const key of Object.keys(valid)) {

@@ -102,6 +102,7 @@
 "WallpaperCrop_ShowInLibrary" = "在图库中显示照片";
 "WallpaperCrop_TogglePreview" = "切换首页预览";
 "WallpaperCrop_Loading" = "正在载入照片";
+"WallpaperCrop_LocateDiagnostic" = "诊断码：%@（%ld）";
 "WallpaperCrop_LocateFailed" = "无法定位原照片，照片可能已删除，或当前系统不支持此跳转。已保存的壁纸不会改变。";
 "WallpaperCrop_Replace" = "更换壁纸";
 "WallpaperCrop_Apply" = "设为壁纸";

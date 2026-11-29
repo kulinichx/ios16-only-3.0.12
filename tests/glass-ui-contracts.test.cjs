@@ -381,10 +381,21 @@ test('theme background row edits an existing photo and replaces the separate cro
   const replace = section(editor, '- (void)replaceCurrentWallpaper', '- (void)cancel');
   assert.match(replace, /self\.replaceWallpaper\(\)/);
   assert.doesNotMatch(replace, /dismissViewController/);
-  assert.match(editor, /symbol:@"photo\.on\.rectangle\.angled"/);
-  assert.match(editor, /symbol:@"ellipsis"/);
+  assert.match(editor, /wallpaperIcon:@"photo\.on\.rectangle\.angled"/);
+  assert.match(editor, /wallpaperIcon:@"ellipsis\.circle\.fill"/);
   assert.match(editor, /completion\(@\[show, reset\]\)/);
   assert.match(editor, /UIButtonConfigurationCornerStyleCapsule/);
+});
+
+test('wallpaper bottom symbols stay clear and white independently of the top capsules and theme', () => {
+  const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
+  const icons = section(editor, '- (UIButton *)wallpaperIcon:', '- (void)viewDidLoad');
+  assert.match(icons, /plainButtonConfiguration/);
+  assert.match(icons, /UIBackgroundConfiguration clearConfiguration/);
+  assert.match(icons, /configurationWithPaletteColors:@\[UIColor\.blackColor, UIColor\.whiteColor\]/);
+  assert.match(icons, /configuration\.baseForegroundColor = UIColor\.whiteColor/);
+  assert.doesNotMatch(icons, /visualEffect|filledButtonConfiguration|colorWithWhite|userInterfaceStyle/);
+  assert.equal((icons.match(/constraintEqualToConstant:44\.0/g) || []).length, 2);
 });
 
 test('new static wallpapers are previewed after picker dismissal and committed only on confirmation', () => {
@@ -426,6 +437,9 @@ test('photo navigation uses the iOS 16 wallpaper route and an atomic original-as
   assert.match(photoNavigation, /FBSOpenApplicationOptionKeyUnlockDevice/);
   assert.match(photoNavigation, /FBSOpenApplicationOptionKeyPromptUnlockDevice/);
   assert.match(photoNavigation, /respondsToSelector:open/);
+  assert.match(photoNavigation, /MobileCoreServices\.framework\/MobileCoreServices/);
+  assert.doesNotMatch(photoNavigation, /\/Frameworks\/CoreServices\.framework/);
+  assert.match(components, /DOCustomGlassPhotoOpenOriginalWithError\(self\.assetIdentifier, &error\)/);
   assert.match(photoNavigation, /PHAuthorizationStatusAuthorized[\s\S]*fetchAssetsWithLocalIdentifiers/);
   assert.doesNotMatch(photoNavigation, /requestAuthorization|openURL:|photos-redirect|requestImage/);
   assert.match(components, /initWithPhotoLibrary:PHPhotoLibrary\.sharedPhotoLibrary/);
@@ -532,6 +546,8 @@ static NSDictionary *openedOptions;
     return [super respondsToSelector:selector];
 }
 - (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error {
+    if (!launchResult && error) *error = [NSError errorWithDomain:@"MockLaunch" code:42
+        userInfo:@{@"privateURL": url}];
     launchCount++; openedURL = url; openedOptions = options; return launchResult;
 }
 @end
@@ -569,8 +585,20 @@ int main(void) { @autoreleasepool {
     CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
     CHECK(launchCount == 1);
     selectorAvailable = YES; launchResult = NO;
-    CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
+    NSError *error = nil;
+    CHECK(!DOCustomGlassPhotoOpenOriginalWithError(identifier, &error));
     CHECK(launchCount == 2);
+    CHECK([error.domain isEqual:@"MockLaunch"] && error.code == 42 && error.userInfo.count == 0);
+    CHECK(!DOCustomGlassPhotoOpenOriginalWithError(nil, &error));
+    CHECK([error.domain isEqual:@"PhotoNavigation"] && error.code == 1);
+    symbolsAvailable = NO;
+    CHECK(!DOCustomGlassPhotoOpenOriginalWithError(identifier, &error));
+    CHECK(error.code == 3);
+    symbolsAvailable = YES; selectorAvailable = NO;
+    CHECK(!DOCustomGlassPhotoOpenOriginalWithError(identifier, &error));
+    CHECK(error.code == 5);
+    selectorAvailable = YES; launchResult = YES;
+    CHECK(DOCustomGlassPhotoOpenOriginalWithError(identifier, &error) && error == nil);
     return 0;
 } }
 `;

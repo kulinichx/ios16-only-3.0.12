@@ -28,6 +28,9 @@
 	<true/>
 	<key>com.apple.springboard.launchapplications</key>
 	<true/>
+	<!-- Required by the wallpaper editor's fixed photos:// original-asset route. -->
+	<key>com.apple.springboard.opensensitiveurl</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.private.mobileinstall.allowedSPI</key>

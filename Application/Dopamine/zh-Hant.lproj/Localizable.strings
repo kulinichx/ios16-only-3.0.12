@@ -80,6 +80,7 @@
 "WallpaperCrop_ShowInLibrary" = "在圖庫中顯示照片";
 "WallpaperCrop_TogglePreview" = "切換首頁預覽";
 "WallpaperCrop_Loading" = "正在載入照片";
+"WallpaperCrop_LocateDiagnostic" = "診斷碼：%@（%ld）";
 "WallpaperCrop_LocateFailed" = "無法定位原照片，照片可能已刪除，或目前系統不支援此跳轉。已儲存的桌布不會改變。";
 "WallpaperCrop_Replace" = "更換桌布";
 "WallpaperCrop_Apply" = "設為桌布";
