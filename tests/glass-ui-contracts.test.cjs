@@ -329,11 +329,17 @@ test('shared wallpaper handles images, video and Live Photo with persisted speed
   assert.match(material, /WallpaperPlaybackRateDefault = 0\.65/);
 });
 
-test('static wallpaper editor and shared background use the same crop geometry', () => {
+test('static wallpaper editor previews the home and shared background uses the same crop geometry', () => {
   const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
   const present = section(components, '- (void)presentWallpaperCropEditor', '- (void)presentCustomGlassBackgroundPicker');
   assert.match(editor, /pan\.maximumNumberOfTouches = 1/);
   assert.match(editor, /UIPinchGestureRecognizer alloc/);
+  assert.match(editor, /UITapGestureRecognizer alloc.*toggleHomePreview/s);
+  assert.match(editor, /requireGestureRecognizerToFail:self\.pan/);
+  assert.match(editor, /requireGestureRecognizerToFail:self\.pinch/);
+  assert.match(editor, /homePreviewBlurView\.blurIntensity = \[NSUserDefaults\.standardUserDefaults floatForKey:DOCustomGlassBackgroundBlurKey\]/);
+  assert.match(editor, /self\.homePreviewView\.alpha = self\.homePreviewVisible \? 1\.0 : 0\.0/);
+  assert.doesNotMatch(editor, /效果预览|仅壁纸|Home Preview|Wallpaper Only/);
   assert.match(editor, /DOCustomGlassWallpaperMove\(/);
   assert.match(editor, /DOCustomGlassWallpaperFrame\(/);
   assert.match(editor, /- \(void\)resetCrop\s*\{\s*self\.crop = \(DOCustomGlassWallpaperCrop\)\{1, 0, 0\}/);
@@ -352,9 +358,21 @@ test('static wallpaper editor and shared background use the same crop geometry',
   assert.match(navigation, /viewDidLayoutSubviews[\s\S]*?\[self customGlassLayoutWallpaperImage\][\s\S]*?\[self customGlassUpdateWallpaperScrimIfNeeded\]/);
   for (const locale of ['en', 'zh-CN', 'zh-Hans', 'zh-Hant']) {
     const strings = read(`Application/Dopamine/${locale}.lproj/Localizable.strings`);
-    for (const key of ['Title', 'Subtitle', 'Instructions', 'Reset', 'Apply', 'SaveFailed'])
+    for (const key of ['Title', 'Subtitle', 'Instructions', 'Reset', 'Replace', 'Apply', 'SaveFailed'])
       assert.match(strings, new RegExp(`"WallpaperCrop_${key}"\\s*=`));
   }
+});
+
+test('theme background row edits an existing photo and replaces the separate crop row', () => {
+  const route = section(components, '- (void)presentCustomGlassBackgroundEditorOrPicker', '- (void)presentCustomGlassBackgroundPicker');
+  assert.match(route, /DOCustomGlassWallpaperStaticFilename\(\)/);
+  assert.match(route, /presentWallpaperCropEditor/);
+  assert.match(route, /presentCustomGlassBackgroundPicker/);
+  assert.match(components, /presentCustomGlassBackgroundEditorOrPicker/);
+  assert.doesNotMatch(components, /wallpaperCropRow/);
+  const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
+  assert.match(editor, /WallpaperCrop_Replace/);
+  assert.match(editor, /dismissViewControllerAnimated:YES completion:replaceWallpaper/);
 });
 
 test('new static wallpapers are previewed after picker dismissal and committed only on confirmation', () => {

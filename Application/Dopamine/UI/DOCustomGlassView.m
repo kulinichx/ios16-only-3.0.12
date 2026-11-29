@@ -565,9 +565,25 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @property(nonatomic, strong) NSProgress *importRequest;
 @property(nonatomic, assign) DOCustomGlassWallpaperCrop crop;
 @property(nonatomic, copy) dispatch_block_t didSave;
+@property(nonatomic, copy) dispatch_block_t replaceWallpaper;
 @property(nonatomic, strong) UIView *previewArea;
 @property(nonatomic, strong) UIView *viewport;
 @property(nonatomic, strong) UIImageView *photoView;
+@property(nonatomic, strong) UIView *homePreviewView;
+@property(nonatomic, strong) DOCustomWallpaperBlurView *homePreviewBlurView;
+@property(nonatomic, strong) UIImageView *homePreviewLogoView;
+@property(nonatomic, strong) UIView *homePreviewAvatarView;
+@property(nonatomic, strong) UILabel *homePreviewSubtitleLabel;
+@property(nonatomic, strong) UILabel *homePreviewUsernameLabel;
+@property(nonatomic, strong) UILabel *homePreviewSystemLabel;
+@property(nonatomic, strong) UILabel *homePreviewMottoLabel;
+@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewSettingsCard;
+@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewCreditsCard;
+@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewThemeCard;
+@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewRestartCard;
+@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewJailbreakCard;
+@property(nonatomic, assign) BOOL homePreviewVisible;
+@property(nonatomic, strong) UIPanGestureRecognizer *pan;
 @property(nonatomic, strong) UIPinchGestureRecognizer *pinch;
 @property(nonatomic, assign) CGPoint lastPinchCenter;
 @property(nonatomic, assign) CGSize lastPinchViewportSize;
@@ -601,8 +617,22 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     [reset addTarget:self action:@selector(resetCrop) forControlEvents:UIControlEventTouchUpInside];
     [reset.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
 
+    NSMutableArray<UIView *> *editorButtons = [NSMutableArray arrayWithObject:reset];
+    if (!self.importRequest && self.replaceWallpaper) {
+        UIButton *replace = [UIButton buttonWithType:UIButtonTypeSystem];
+        [replace setTitle:DOLocalizedString(@"WallpaperCrop_Replace") forState:UIControlStateNormal];
+        [replace addTarget:self action:@selector(replaceCurrentWallpaper) forControlEvents:UIControlEventTouchUpInside];
+        [replace.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+        [editorButtons addObject:replace];
+    }
+    UIStackView *buttonStack = [[UIStackView alloc] initWithArrangedSubviews:editorButtons];
+    buttonStack.axis = UILayoutConstraintAxisHorizontal;
+    buttonStack.alignment = UIStackViewAlignmentFill;
+    buttonStack.distribution = UIStackViewDistributionFillEqually;
+    buttonStack.spacing = 12.0;
+
     self.previewArea = [[UIView alloc] init];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.previewArea, instructions, reset]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.previewArea, instructions, buttonStack]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 8.0;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -622,13 +652,113 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     self.photoView = [[UIImageView alloc] initWithImage:self.photo];
     self.photoView.contentMode = UIViewContentModeScaleToFill;
     [self.viewport addSubview:self.photoView];
+    [self setupHomePreview];
 
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
-    pan.maximumNumberOfTouches = 1;
-    [self.viewport addGestureRecognizer:pan];
+    self.pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
+    self.pan.maximumNumberOfTouches = 1;
+    [self.viewport addGestureRecognizer:self.pan];
     self.pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(zoom:)];
     self.pinch.delegate = self;
     [self.viewport addGestureRecognizer:self.pinch];
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleHomePreview:)];
+    [tap requireGestureRecognizerToFail:self.pan];
+    [tap requireGestureRecognizerToFail:self.pinch];
+    [self.viewport addGestureRecognizer:tap];
+}
+
+- (UILabel *)homePreviewLabelWithText:(NSString *)text weight:(UIFontWeight)weight alpha:(CGFloat)alpha
+{
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.textColor = [UIColor colorWithWhite:1.0 alpha:alpha];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.font = [UIFont systemFontOfSize:12.0 weight:weight];
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = 0.65;
+    return label;
+}
+
+- (DOCustomLiquidGlassView *)homePreviewCardWithTitle:(NSString *)title imageName:(NSString *)imageName
+{
+    DOCustomLiquidGlassView *card = [[DOCustomLiquidGlassView alloc] initWithCornerRadius:16.0 baseTintAlpha:0.05];
+    card.userInteractionEnabled = NO;
+    DOCustomGlassApplyMainMaterialProfile(card);
+    [card reloadMaterial];
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:imageName]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = UIColor.whiteColor;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    UILabel *label = [self homePreviewLabelWithText:title weight:UIFontWeightSemibold alpha:0.92];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentCenter;
+    content.spacing = 3.0;
+    [card.contentView addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.centerXAnchor constraintEqualToAnchor:card.contentView.centerXAnchor],
+        [content.centerYAnchor constraintEqualToAnchor:card.contentView.centerYAnchor],
+        [content.leadingAnchor constraintGreaterThanOrEqualToAnchor:card.contentView.leadingAnchor constant:3.0],
+        [content.trailingAnchor constraintLessThanOrEqualToAnchor:card.contentView.trailingAnchor constant:-3.0],
+        [icon.widthAnchor constraintEqualToConstant:16.0],
+        [icon.heightAnchor constraintEqualToConstant:16.0]
+    ]];
+    return card;
+}
+
+- (void)setupHomePreview
+{
+    self.homePreviewVisible = YES;
+    self.homePreviewView = [[UIView alloc] init];
+    self.homePreviewView.userInteractionEnabled = NO;
+    [self.viewport addSubview:self.homePreviewView];
+
+    self.homePreviewBlurView = [[DOCustomWallpaperBlurView alloc] init];
+    self.homePreviewBlurView.blurIntensity = [NSUserDefaults.standardUserDefaults floatForKey:DOCustomGlassBackgroundBlurKey];
+    [self.homePreviewView addSubview:self.homePreviewBlurView];
+
+    self.homePreviewLogoView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"Dopamine"]];
+    self.homePreviewLogoView.contentMode = UIViewContentModeScaleAspectFit;
+    [self.homePreviewView addSubview:self.homePreviewLogoView];
+    self.homePreviewSubtitleLabel = [self homePreviewLabelWithText:@"RootHide • iOS 16" weight:UIFontWeightMedium alpha:0.76];
+    [self.homePreviewView addSubview:self.homePreviewSubtitleLabel];
+
+    self.homePreviewAvatarView = [[UIView alloc] init];
+    self.homePreviewAvatarView.clipsToBounds = YES;
+    self.homePreviewAvatarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    [self.homePreviewView addSubview:self.homePreviewAvatarView];
+    UIImage *savedAvatar = DOCustomGlassMediaStoreLoadAvatar();
+    UIImageView *avatar = [[UIImageView alloc] initWithImage:savedAvatar ?:
+        [UIImage systemImageNamed:@"person.crop.circle.fill"]];
+    avatar.frame = self.homePreviewAvatarView.bounds;
+    avatar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    avatar.contentMode = savedAvatar ? UIViewContentModeScaleAspectFill : UIViewContentModeScaleAspectFit;
+    avatar.tintColor = [UIColor colorWithWhite:1.0 alpha:0.92];
+    [self.homePreviewAvatarView addSubview:avatar];
+
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *username = [defaults stringForKey:DOCustomGlassUsernameKey];
+    NSString *motto = [defaults stringForKey:DOCustomGlassMottoKey];
+    self.homePreviewUsernameLabel = [self homePreviewLabelWithText:username.length ? username : @"RootHide User"
+                                                            weight:UIFontWeightSemibold alpha:1.0];
+    self.homePreviewSystemLabel = [self homePreviewLabelWithText:[NSString stringWithFormat:@"iOS %@", UIDevice.currentDevice.systemVersion]
+                                                          weight:UIFontWeightMedium alpha:0.72];
+    self.homePreviewMottoLabel = [self homePreviewLabelWithText:motto.length ? motto : @"motto"
+                                                         weight:UIFontWeightRegular alpha:0.78];
+    for (UILabel *label in @[self.homePreviewUsernameLabel, self.homePreviewSystemLabel, self.homePreviewMottoLabel])
+        [self.homePreviewView addSubview:label];
+
+    self.homePreviewSettingsCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Settings_Title") imageName:@"gearshape"];
+    self.homePreviewCreditsCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Credits_Title") imageName:@"info.circle"];
+    self.homePreviewThemeCard = [self homePreviewCardWithTitle:@"主题设置" imageName:@"slider.horizontal.3"];
+    self.homePreviewRestartCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Restart_SpringBoard_Title") imageName:@"arrow.clockwise"];
+    self.homePreviewJailbreakCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Button_Jailbreak_Title") imageName:@"lock.open"];
+    for (UIView *card in @[self.homePreviewSettingsCard, self.homePreviewCreditsCard, self.homePreviewThemeCard,
+                           self.homePreviewRestartCard, self.homePreviewJailbreakCard])
+        [self.homePreviewView addSubview:card];
 }
 
 - (CGSize)homeViewportSize
@@ -651,6 +781,53 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     self.viewport.frame = CGRectMake((area.width - preview.width) / 2, (area.height - preview.height) / 2,
                                      preview.width, preview.height);
     [self layoutPhoto];
+    [self layoutHomePreview];
+}
+
+- (void)layoutHomePreview
+{
+    CGSize size = self.viewport.bounds.size;
+    if (size.width <= 0 || size.height <= 0)
+        return;
+    CGFloat width = size.width, height = size.height;
+    CGFloat scale = width / 390.0;
+    self.homePreviewView.frame = self.viewport.bounds;
+    self.homePreviewBlurView.frame = self.homePreviewView.bounds;
+    self.homePreviewLogoView.frame = CGRectMake(width * 0.22, height * 0.035, width * 0.56, height * 0.065);
+    self.homePreviewSubtitleLabel.frame = CGRectMake(width * 0.12, height * 0.095, width * 0.76, height * 0.026);
+
+    CGFloat avatarSize = width * 0.18;
+    self.homePreviewAvatarView.frame = CGRectMake((width - avatarSize) / 2.0, height * 0.145, avatarSize, avatarSize);
+    self.homePreviewAvatarView.layer.cornerRadius = avatarSize / 2.0;
+    self.homePreviewUsernameLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewAvatarView.frame) + height * 0.015,
+                                                     width * 0.80, height * 0.030);
+    self.homePreviewSystemLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewUsernameLabel.frame),
+                                                   width * 0.80, height * 0.025);
+    self.homePreviewMottoLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewSystemLabel.frame) + height * 0.006,
+                                                  width * 0.80, height * 0.028);
+
+    CGFloat gridTop = height * 0.405, gridHeight = height * 0.30, gap = width * 0.025;
+    CGFloat left = width * 0.07, totalWidth = width * 0.86;
+    CGFloat leftWidth = totalWidth * 0.35, rightWidth = totalWidth - leftWidth - gap;
+    self.homePreviewSettingsCard.frame = CGRectMake(left, gridTop, leftWidth, (gridHeight - gap) / 2.0);
+    self.homePreviewCreditsCard.frame = CGRectMake(left, CGRectGetMaxY(self.homePreviewSettingsCard.frame) + gap,
+                                                   leftWidth, (gridHeight - gap) / 2.0);
+    CGFloat rightX = left + leftWidth + gap;
+    self.homePreviewThemeCard.frame = CGRectMake(rightX, gridTop, rightWidth, gridHeight * 0.28);
+    self.homePreviewRestartCard.frame = CGRectMake(rightX, CGRectGetMaxY(self.homePreviewThemeCard.frame) + gap,
+                                                   rightWidth, gridHeight * 0.72 - gap);
+    self.homePreviewJailbreakCard.frame = CGRectMake(width * 0.08, height * 0.82, width * 0.84, height * 0.062);
+
+    self.homePreviewSubtitleLabel.font = [UIFont systemFontOfSize:MAX(7.0, 11.0 * scale) weight:UIFontWeightMedium];
+    self.homePreviewUsernameLabel.font = [UIFont systemFontOfSize:MAX(8.0, 17.0 * scale) weight:UIFontWeightSemibold];
+    self.homePreviewSystemLabel.font = [UIFont systemFontOfSize:MAX(7.0, 13.0 * scale) weight:UIFontWeightMedium];
+    self.homePreviewMottoLabel.font = [UIFont systemFontOfSize:MAX(7.0, 14.0 * scale) weight:UIFontWeightRegular];
+    for (DOCustomLiquidGlassView *card in @[self.homePreviewSettingsCard, self.homePreviewCreditsCard,
+                                             self.homePreviewThemeCard, self.homePreviewRestartCard,
+                                             self.homePreviewJailbreakCard]) {
+        card.preferredCornerRadius = MAX(7.0, MIN(CGRectGetHeight(card.bounds) / 2.0, 24.0 * scale));
+        [card setNeedsLayout];
+    }
 }
 
 - (void)layoutPhoto
@@ -710,6 +887,23 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 {
     self.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
     [self layoutPhoto];
+}
+
+- (void)toggleHomePreview:(UITapGestureRecognizer *)gesture
+{
+    if (gesture.state != UIGestureRecognizerStateEnded)
+        return;
+    self.homePreviewVisible = !self.homePreviewVisible;
+    [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionBeginFromCurrentState |
+        UIViewAnimationOptionCurveEaseInOut animations:^{
+        self.homePreviewView.alpha = self.homePreviewVisible ? 1.0 : 0.0;
+    } completion:nil];
+}
+
+- (void)replaceCurrentWallpaper
+{
+    dispatch_block_t replaceWallpaper = self.replaceWallpaper;
+    [self dismissViewControllerAnimated:YES completion:replaceWallpaper];
 }
 
 - (void)cancel
@@ -775,7 +969,6 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @property UISlider *glassTintSlider;
 @property UIView *wallpaperPlaybackRateRow;
 @property UISegmentedControl *wallpaperPlaybackRateControl;
-@property UIView *wallpaperCropRow;
 
 @property UILabel *backgroundBlurValueLabel;
 @property UILabel *glassBlurValueLabel;
@@ -1264,7 +1457,18 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
         [weakSelf.navigationController customGlassRefreshSharedBackground];
         [NSNotificationCenter.defaultCenter postNotificationName:DOCustomGlassThemeDidChangeNotification object:nil];
     };
+    editor.replaceWallpaper = ^{
+        [weakSelf presentCustomGlassBackgroundPicker];
+    };
     [self presentWallpaperEditor:editor];
+}
+
+- (void)presentCustomGlassBackgroundEditorOrPicker
+{
+    if (DOCustomGlassWallpaperStaticFilename())
+        [self presentWallpaperCropEditor];
+    else
+        [self presentCustomGlassBackgroundPicker];
 }
 
 - (void)presentCustomGlassBackgroundPicker
@@ -1533,16 +1737,8 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                                                     subtitle:@"选择首页背景图片或视频"
                                                    imageName:@"photo"
                                                       action:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
-        [weakSelf presentCustomGlassBackgroundPicker];
+        [weakSelf presentCustomGlassBackgroundEditorOrPicker];
     }]]];
-
-    self.wallpaperCropRow = [self themeRowWithTitle:DOLocalizedString(@"WallpaperCrop_Title")
-        subtitle:DOLocalizedString(@"WallpaperCrop_Subtitle") imageName:@"crop"
-        action:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-            [weakSelf presentWallpaperCropEditor];
-        }]];
-    self.wallpaperCropRow.hidden = YES;
-    [contentStack addArrangedSubview:self.wallpaperCropRow];
 
     UIView *appearanceSpacer = [[UIView alloc] init];
     [contentStack addArrangedSubview:appearanceSpacer];
@@ -1801,7 +1997,6 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
     }
     if (self.wallpaperPlaybackRateRow)
         self.wallpaperPlaybackRateRow.hidden = ![self.navigationController customGlassIsUsingVideoWallpaper];
-    self.wallpaperCropRow.hidden = !(self.supporterAuthorizationVerified && DOCustomGlassWallpaperStaticFilename());
 }
 
 - (void)refreshThemePageFromPersistedState
