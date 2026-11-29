@@ -599,7 +599,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     configuration.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
     configuration.background.visualEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
     // A compact 28-point visual capsule inside a 44-point touch target.
-    configuration.background.backgroundInsets = UIEdgeInsetsMake(8, 0, 8, 0);
+    configuration.background.backgroundInsets = NSDirectionalEdgeInsetsMake(8, 0, 8, 0);
     configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, 14, 0, 14);
     configuration.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
@@ -810,10 +810,10 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 {
     [super viewDidLayoutSubviews];
     // Lift only the editor controls, not the 1:1 home scene. On notched phones
-    // the compact capsules sit just below the status text and above the logo.
+    // the visible capsules start at the safe-area top, never above it.
     // Keep a top floor on devices/windows with little or no safe-area inset.
     CGFloat topInset = self.view.safeAreaInsets.top;
-    CGFloat topOffset = MAX(-12.0, 28.0 - topInset);
+    CGFloat topOffset = MAX(-8.0, 28.0 - topInset);
     if (self.topControlsConstraint.constant != topOffset)
         self.topControlsConstraint.constant = topOffset;
     // Full scene coordinates: controls overlay the preview, never shrink it.

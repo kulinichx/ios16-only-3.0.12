@@ -402,16 +402,22 @@ test('wallpaper bottom symbols stay clear and white independently of the top cap
 test('wallpaper corner controls use compact visuals without shrinking their touch targets or home preview', () => {
   const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
   const top = section(editor, '- (UIButton *)controlWithTitle:', '- (UIButton *)wallpaperIcon:');
-  assert.match(top, /backgroundInsets = UIEdgeInsetsMake\(8, 0, 8, 0\)/);
+  assert.match(top, /backgroundInsets = NSDirectionalEdgeInsetsMake\(8, 0, 8, 0\)/);
   assert.match(top, /contentInsets = NSDirectionalEdgeInsetsMake\(0, 14, 0, 14\)/);
   assert.match(top, /systemFontOfSize:14 weight:UIFontWeightSemibold/);
   assert.match(top, /heightAnchor constraintEqualToConstant:44\.0/);
   assert.match(top, /widthAnchor constraintGreaterThanOrEqualToConstant:44\.0/);
   const layout = section(editor, '- (void)viewDidLayoutSubviews', '- (void)layoutPhoto');
-  assert.match(layout, /MAX\(-12\.0, 28\.0 - topInset\)/);
+  assert.match(layout, /MAX\(-8\.0, 28\.0 - topInset\)/);
   assert.match(layout, /self\.topControlsConstraint\.constant = topOffset/);
   assert.match(layout, /self\.viewport\.frame = self\.view\.bounds/);
   assert.doesNotMatch(layout, /CGAffineTransformMakeScale|additionalSafeAreaInsets/);
+  for (const safeTop of [0, 20, 24, 44, 47, 59]) {
+    const touchTop = safeTop + Math.max(-8, 28 - safeTop);
+    const visibleTop = touchTop + 8;
+    assert.ok(visibleTop >= safeTop, `capsule must not enter status area at safeTop=${safeTop}`);
+    assert.equal(44 - 8 * 2, 28);
+  }
 });
 
 test('new static wallpapers are previewed after picker dismissal and committed only on confirmation', () => {
