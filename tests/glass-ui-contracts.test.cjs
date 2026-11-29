@@ -396,6 +396,22 @@ test('wallpaper bottom symbols stay clear and white independently of the top cap
   assert.match(icons, /configuration\.baseForegroundColor = UIColor\.whiteColor/);
   assert.doesNotMatch(icons, /visualEffect|filledButtonConfiguration|colorWithWhite|userInterfaceStyle/);
   assert.equal((icons.match(/constraintEqualToConstant:44\.0/g) || []).length, 2);
+  assert.match(icons, /configurationWithPointSize:20 weight:UIImageSymbolWeightRegular/);
+});
+
+test('wallpaper corner controls use compact visuals without shrinking their touch targets or home preview', () => {
+  const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
+  const top = section(editor, '- (UIButton *)controlWithTitle:', '- (UIButton *)wallpaperIcon:');
+  assert.match(top, /backgroundInsets = UIEdgeInsetsMake\(8, 0, 8, 0\)/);
+  assert.match(top, /contentInsets = NSDirectionalEdgeInsetsMake\(0, 14, 0, 14\)/);
+  assert.match(top, /systemFontOfSize:14 weight:UIFontWeightSemibold/);
+  assert.match(top, /heightAnchor constraintEqualToConstant:44\.0/);
+  assert.match(top, /widthAnchor constraintGreaterThanOrEqualToConstant:44\.0/);
+  const layout = section(editor, '- (void)viewDidLayoutSubviews', '- (void)layoutPhoto');
+  assert.match(layout, /MAX\(-12\.0, 28\.0 - topInset\)/);
+  assert.match(layout, /self\.topControlsConstraint\.constant = topOffset/);
+  assert.match(layout, /self\.viewport\.frame = self\.view\.bounds/);
+  assert.doesNotMatch(layout, /CGAffineTransformMakeScale|additionalSafeAreaInsets/);
 });
 
 test('new static wallpapers are previewed after picker dismissal and committed only on confirmation', () => {

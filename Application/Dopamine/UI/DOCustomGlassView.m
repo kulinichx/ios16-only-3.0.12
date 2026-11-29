@@ -579,6 +579,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @property(nonatomic, strong) UIButton *moreButton;
 @property(nonatomic, strong) UIButton *doneButton;
 @property(nonatomic, strong) UIButton *replaceButton;
+@property(nonatomic, strong) NSLayoutConstraint *topControlsConstraint;
 @property(nonatomic, strong) UIActivityIndicatorView *importIndicator;
 @property(nonatomic, assign) NSUInteger photoGeneration;
 @property(nonatomic, assign) BOOL homePreviewVisible;
@@ -597,14 +598,21 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     configuration.baseForegroundColor = UIColor.whiteColor;
     configuration.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
     configuration.background.visualEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    // A compact 28-point visual capsule inside a 44-point touch target.
+    configuration.background.backgroundInsets = UIEdgeInsetsMake(8, 0, 8, 0);
     configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(10, symbol ? 10 : 18, 10, symbol ? 10 : 18);
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, 14, 0, 14);
+    configuration.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
+        NSMutableDictionary *result = [attributes mutableCopy];
+        result[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        return result;
+    };
     if (title) configuration.title = title;
     if (symbol) configuration.image = [UIImage systemImageNamed:symbol
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium]];
     UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    [button.heightAnchor constraintEqualToConstant:44.0].active = YES;
     [button.widthAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
     if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:button];
@@ -620,7 +628,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     configuration.baseForegroundColor = UIColor.whiteColor;
     configuration.contentInsets = NSDirectionalEdgeInsetsZero;
     UIImageSymbolConfiguration *symbolConfiguration =
-        [UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightRegular];
+        [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightRegular];
     if ([symbol isEqualToString:@"ellipsis.circle.fill"]) {
         // Palette order: dots, then the filled circle. Fixed colors do not
         // inherit the app's light/dark Glass appearance.
@@ -709,11 +717,12 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     [self.view addSubview:self.importIndicator];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    self.topControlsConstraint = [cancel.topAnchor constraintEqualToAnchor:safe.topAnchor];
     [NSLayoutConstraint activateConstraints:@[
         [self.importIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.importIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
         [cancel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-        [cancel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        self.topControlsConstraint,
         [done.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
         [done.topAnchor constraintEqualToAnchor:cancel.topAnchor],
         [cancel.trailingAnchor constraintLessThanOrEqualToAnchor:done.leadingAnchor constant:-16],
@@ -800,6 +809,13 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+    // Lift only the editor controls, not the 1:1 home scene. On notched phones
+    // the compact capsules sit just below the status text and above the logo.
+    // Keep a top floor on devices/windows with little or no safe-area inset.
+    CGFloat topInset = self.view.safeAreaInsets.top;
+    CGFloat topOffset = MAX(-12.0, 28.0 - topInset);
+    if (self.topControlsConstraint.constant != topOffset)
+        self.topControlsConstraint.constant = topOffset;
     // Full scene coordinates: controls overlay the preview, never shrink it.
     self.viewport.frame = self.view.bounds;
     self.homePreviewView.frame = self.viewport.bounds;
