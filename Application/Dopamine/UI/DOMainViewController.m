@@ -1423,6 +1423,10 @@ static BOOL DOHomeEntranceConsumed = NO;
     disabledOverlay.translatesAutoresizingMaskIntoConstraints = NO;
     disabledOverlay.backgroundColor = [UIColor colorWithWhite:0.18 alpha:0.34];
     disabledOverlay.userInteractionEnabled = NO;
+    // The preview skips viewWillAppear's refresh, so initialize the gate's
+    // visual state here as well. An authorized, already-jailbroken device only
+    // dims the title, not the Glass material beneath it.
+    disabledOverlay.hidden = DORHSupporterIsVerified();
     self.customGlassJailbreakDisabledOverlay = disabledOverlay;
     [self.jailbreakBtn addSubview:disabledOverlay];
     [NSLayoutConstraint activateConstraints:@[

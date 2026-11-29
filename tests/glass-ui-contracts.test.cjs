@@ -384,7 +384,7 @@ test('theme background row edits an existing photo and replaces the separate cro
   assert.match(editor, /wallpaperIcon:@"photo\.on\.rectangle\.angled"/);
   assert.match(editor, /wallpaperIcon:@"ellipsis\.circle\.fill"/);
   assert.match(editor, /completion\(@\[show, reset\]\)/);
-  assert.match(editor, /UIButtonConfigurationCornerStyleCapsule/);
+  assert.match(editor, /capsule\.layer\.cornerRadius = 14\.0/);
 });
 
 test('wallpaper bottom symbols stay clear and white independently of the top capsules and theme', () => {
@@ -402,7 +402,17 @@ test('wallpaper bottom symbols stay clear and white independently of the top cap
 test('wallpaper corner controls use compact visuals without shrinking their touch targets or home preview', () => {
   const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
   const top = section(editor, '- (UIButton *)controlWithTitle:', '- (UIButton *)wallpaperIcon:');
-  assert.match(top, /backgroundInsets = NSDirectionalEdgeInsetsMake\(8, 0, 8, 0\)/);
+  assert.match(top, /plainButtonConfiguration/);
+  assert.match(top, /configuration\.background = \[UIBackgroundConfiguration clearConfiguration\]/);
+  assert.doesNotMatch(top, /configuration\.background\.visualEffect|backgroundInsets|filledButtonConfiguration/);
+  assert.match(top, /UIVisualEffectView \*capsule/);
+  assert.match(top, /capsule\.userInteractionEnabled = NO/);
+  assert.match(top, /capsule\.clipsToBounds = YES/);
+  assert.match(top, /insertSubview:capsule belowSubview:button/);
+  assert.match(top, /capsule\.leadingAnchor constraintEqualToAnchor:button\.leadingAnchor/);
+  assert.match(top, /capsule\.trailingAnchor constraintEqualToAnchor:button\.trailingAnchor/);
+  assert.match(top, /capsule\.centerYAnchor constraintEqualToAnchor:button\.centerYAnchor/);
+  assert.match(top, /capsule\.heightAnchor constraintEqualToConstant:28\.0/);
   assert.match(top, /contentInsets = NSDirectionalEdgeInsetsMake\(0, 14, 0, 14\)/);
   assert.match(top, /systemFontOfSize:14 weight:UIFontWeightSemibold/);
   assert.match(top, /heightAnchor constraintEqualToConstant:44\.0/);
@@ -451,6 +461,18 @@ test('wallpaper preview reuses the home without starting app lifecycle work', ()
   assert.match(setup, /if \(self\.wallpaperPreviewOnly\) return;\s*dispatch_after/);
   for (const method of ['viewWillAppear', 'viewDidAppear', 'viewWillDisappear'])
     assert.match(main, new RegExp(`- \\(void\\)${method}:\\(BOOL\\)animated\\s*\\{\\s*\\[super ${method}:animated\\];\\s*if \\(self\\.wallpaperPreviewOnly\\) return;`));
+});
+
+test('home initializes the authorization overlay before the wallpaper preview skips lifecycle refresh', () => {
+  const setup = section(main, '- (void)setupCustomGlassHome', '- (NSString *)jailbreakButtonTitle');
+  const overlay = section(setup, 'UIView *disabledOverlay =', '[self.view addSubview:self.jailbreakBtn]');
+  assert.match(overlay, /disabledOverlay\.hidden = DORHSupporterIsVerified\(\)/);
+  assert.ok(overlay.indexOf('disabledOverlay.hidden =') < overlay.indexOf('[self.jailbreakBtn addSubview:disabledOverlay]'));
+  const state = section(main, '- (void)refreshCustomGlassButtonState', '- (void)refreshCustomGlassSystemLabel');
+  assert.match(state, /self\.customGlassJailbreakDisabledOverlay\.hidden = supporterVerified/);
+  assert.match(state, /self\.jailbreakBtn\.enabled = canStartJailbreak/);
+  assert.match(state, /self\.jailbreakBtn\.alpha = 1\.0/);
+  assert.match(state, /self\.jailbreakBtn\.button\.alpha = canStartJailbreak \? 1\.0 : 0\.70/);
 });
 
 test('photo navigation uses the iOS 16 wallpaper route and an atomic original-asset association', () => {

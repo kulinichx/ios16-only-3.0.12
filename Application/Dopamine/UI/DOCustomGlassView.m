@@ -594,13 +594,9 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 
 - (UIButton *)controlWithTitle:(NSString *)title symbol:(NSString *)symbol action:(SEL)action
 {
-    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
+    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
     configuration.baseForegroundColor = UIColor.whiteColor;
-    configuration.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
-    configuration.background.visualEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
-    // A compact 28-point visual capsule inside a 44-point touch target.
-    configuration.background.backgroundInsets = NSDirectionalEdgeInsetsMake(8, 0, 8, 0);
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    configuration.background = [UIBackgroundConfiguration clearConfiguration];
     configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, 14, 0, 14);
     configuration.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
         NSMutableDictionary *result = [attributes mutableCopy];
@@ -616,6 +612,24 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     [button.widthAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
     if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:button];
+
+    // Give the material its own bounds: configuration background insets did not
+    // constrain the visible blur on iOS 16. Keep the full 44-point hit target.
+    UIVisualEffectView *capsule = [[UIVisualEffectView alloc] initWithEffect:
+        [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    capsule.translatesAutoresizingMaskIntoConstraints = NO;
+    capsule.userInteractionEnabled = NO;
+    capsule.clipsToBounds = YES;
+    capsule.layer.cornerRadius = 14.0;
+    capsule.layer.cornerCurve = kCACornerCurveContinuous;
+    capsule.contentView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
+    [self.view insertSubview:capsule belowSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [capsule.leadingAnchor constraintEqualToAnchor:button.leadingAnchor],
+        [capsule.trailingAnchor constraintEqualToAnchor:button.trailingAnchor],
+        [capsule.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [capsule.heightAnchor constraintEqualToConstant:28.0]
+    ]];
     return button;
 }
 
