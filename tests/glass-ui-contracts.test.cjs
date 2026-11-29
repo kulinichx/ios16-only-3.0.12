@@ -553,7 +553,7 @@ int main(void) { @autoreleasepool {
     CHECK(launchCount == 0 && fetchCount == 0);
     CHECK(DOCustomGlassPhotoOpenOriginal(identifier));
     CHECK([openedURL.absoluteString isEqual:@"photos://contentmode?id=photos&assetuuid=01234567-89AB-CDEF-0123-456789ABCDEF&oneUp=1"]);
-    CHECK([openedOptions isEqual:@{@"unlock": @YES, @"prompt": @YES}]);
+    CHECK(([openedOptions isEqual:@{@"unlock": @YES, @"prompt": @YES}]));
     CHECK(launchCount == 1 && fetchCount == 0);
     status = PHAuthorizationStatusAuthorized; originalExists = NO;
     CHECK(!DOCustomGlassPhotoCanLocate(identifier));

@@ -29,8 +29,8 @@ static inline BOOL DOCustomGlassPhotoOpenOriginal(NSString *identifier)
             dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
     });
     if (!services) return NO;
-    NSString * __unsafe_unretained *unlock = dlsym(services, "FBSOpenApplicationOptionKeyUnlockDevice");
-    NSString * __unsafe_unretained *prompt = dlsym(services, "FBSOpenApplicationOptionKeyPromptUnlockDevice");
+    NSString * __unsafe_unretained *unlock = (NSString * __unsafe_unretained *)dlsym(services, "FBSOpenApplicationOptionKeyUnlockDevice");
+    NSString * __unsafe_unretained *prompt = (NSString * __unsafe_unretained *)dlsym(services, "FBSOpenApplicationOptionKeyPromptUnlockDevice");
     Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
     SEL factory = NSSelectorFromString(@"defaultWorkspace");
     SEL open = NSSelectorFromString(@"openSensitiveURL:withOptions:error:");
