@@ -149,6 +149,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 
 @interface DOMainViewController () <PHPickerViewControllerDelegate, UIGestureRecognizerDelegate>
 
+@property(nonatomic) BOOL wallpaperPreviewOnly;
 @property DOJailbreakButton *jailbreakBtn;
 @property UIStackView *mainStack;
 @property UILabel *systemUptimeLabel;
@@ -248,9 +249,23 @@ static BOOL DOHomeEntranceConsumed = NO;
     return NO;
 }
 
+- (instancetype)initForWallpaperPreview
+{
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) _wallpaperPreviewOnly = YES;
+    return self;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupCustomGlassHome];
+    if (self.wallpaperPreviewOnly) {
+        self.view.userInteractionEnabled = NO;
+        [self.jailbreakBtn.button removeActionForIdentifier:@"jailbreak" forControlEvents:UIControlEventAllEvents];
+        [self refreshSystemUptime];
+        [self.jailbreakBtn.button setTitle:[self jailbreakButtonTitle] forState:UIControlStateNormal];
+        return;
+    }
     if (UIApplication.sharedApplication.alternateIconName != nil) {
         [UIApplication.sharedApplication setAlternateIconName:nil completionHandler:^(NSError *error) {
             if (error) NSLog(@"[CustomGlass] Restoring primary icon failed: %@", error);
@@ -565,7 +580,7 @@ static BOOL DOHomeEntranceConsumed = NO;
         return attributes;
     };
     button.configuration = configuration;
-    [button addAction:action forControlEvents:UIControlEventTouchUpInside];
+    if (!self.wallpaperPreviewOnly) [button addAction:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -663,7 +678,7 @@ static BOOL DOHomeEntranceConsumed = NO;
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.enabled = enabled;
     button.accessibilityLabel = title;
-    [button addAction:action forControlEvents:UIControlEventTouchUpInside];
+    if (!self.wallpaperPreviewOnly) [button addAction:action forControlEvents:UIControlEventTouchUpInside];
     [innerGlass.contentView addSubview:button];
 
     NSMutableArray<NSLayoutConstraint *> *contentConstraints = [NSMutableArray arrayWithArray:@[
@@ -888,7 +903,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 
 - (void)setupCustomGlassHome
 {
-    [[NSNotificationCenter defaultCenter] addObserver:self
+    if (!self.wallpaperPreviewOnly) [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(customGlassThemeDidChange:)
                                                  name:DOCustomGlassThemeDidChangeNotification
                                                object:nil];
@@ -1434,6 +1449,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 
     [self applyCustomGlassHomeAppearance];
 
+    if (self.wallpaperPreviewOnly) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1 * NSEC_PER_SEC), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         if ([[DOUIManager sharedInstance] environmentUpdateAvailable]) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1769,6 +1785,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+    if (self.wallpaperPreviewOnly) return;
     self.informationVisible = YES;
     [self applyCustomGlassHomeAppearance];
     [self refreshCustomGlassButtonState];
@@ -1780,6 +1797,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
+    if (self.wallpaperPreviewOnly) return;
     self.homeEntranceReady = YES;
     [self startHomeThermalUpdates];
     [self startHomeEntranceIfReady];
@@ -1789,6 +1807,7 @@ static BOOL DOHomeEntranceConsumed = NO;
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    if (self.wallpaperPreviewOnly) return;
     self.homeEntranceReady = NO;
     [self finishHomeEntrance];
     self.informationVisible = NO;

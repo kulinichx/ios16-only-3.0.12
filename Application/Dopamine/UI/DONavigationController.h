@@ -13,6 +13,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// The full-screen wallpaper editor shares the home's rendering and luminance sampling.
+FOUNDATION_EXPORT UIImage *DOCustomGlassNavigationCreateBlurredImage(UIImage *image, CGFloat blurIntensity);
+FOUNDATION_EXPORT CGFloat DOCustomGlassWallpaperEffectiveLuminance(UIImage *image, UIImageView *imageView,
+    UIView *viewport, CGFloat normalizedY);
+FOUNDATION_EXPORT CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hierarchyBias);
+
 @interface DONavigationController : UINavigationController <UINavigationControllerDelegate>
 
 // Main-thread, terminal cleanup before this controller's window is replaced

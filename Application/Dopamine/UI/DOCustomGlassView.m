@@ -1,6 +1,8 @@
 #import "DOCustomGlassView.h"
 #import "DOCustomGlassMediaStore.h"
 #import "DOCustomGlassWallpaperCrop.h"
+#import "DOCustomGlassPhotoNavigation.h"
+#import "DONavigationController.h"
 #import "DOGlobalAppearance.h"
 #import "DOUIManager.h"
 #import "DOSupporterLicense.h"
@@ -561,94 +563,63 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 
 @interface DOCustomGlassWallpaperEditor : UIViewController <UIGestureRecognizerDelegate>
 @property(nonatomic, copy) NSString *filename;
+@property(nonatomic, copy) NSString *assetIdentifier;
 @property(nonatomic, strong) UIImage *photo;
 @property(nonatomic, strong) NSProgress *importRequest;
 @property(nonatomic, assign) DOCustomGlassWallpaperCrop crop;
 @property(nonatomic, copy) dispatch_block_t didSave;
 @property(nonatomic, copy) dispatch_block_t replaceWallpaper;
-@property(nonatomic, strong) UIView *previewArea;
+@property(nonatomic, copy) dispatch_block_t didCancel;
 @property(nonatomic, strong) UIView *viewport;
 @property(nonatomic, strong) UIImageView *photoView;
 @property(nonatomic, strong) UIView *homePreviewView;
-@property(nonatomic, strong) DOCustomWallpaperBlurView *homePreviewBlurView;
-@property(nonatomic, strong) UIImageView *homePreviewLogoView;
-@property(nonatomic, strong) UIView *homePreviewAvatarView;
-@property(nonatomic, strong) UILabel *homePreviewSubtitleLabel;
-@property(nonatomic, strong) UILabel *homePreviewUsernameLabel;
-@property(nonatomic, strong) UILabel *homePreviewSystemLabel;
-@property(nonatomic, strong) UILabel *homePreviewMottoLabel;
-@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewSettingsCard;
-@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewCreditsCard;
-@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewThemeCard;
-@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewRestartCard;
-@property(nonatomic, strong) DOCustomLiquidGlassView *homePreviewJailbreakCard;
+@property(nonatomic, strong) UIImageView *homePreviewPhotoView;
+@property(nonatomic, strong) CAGradientLayer *homePreviewScrim;
+@property(nonatomic, strong) DOMainViewController *homePreviewController;
+@property(nonatomic, strong) UIButton *moreButton;
+@property(nonatomic, strong) UIButton *doneButton;
+@property(nonatomic, strong) UIButton *replaceButton;
+@property(nonatomic, strong) UIActivityIndicatorView *importIndicator;
+@property(nonatomic, assign) NSUInteger photoGeneration;
 @property(nonatomic, assign) BOOL homePreviewVisible;
 @property(nonatomic, strong) UIPanGestureRecognizer *pan;
 @property(nonatomic, strong) UIPinchGestureRecognizer *pinch;
 @property(nonatomic, assign) CGPoint lastPinchCenter;
 @property(nonatomic, assign) CGSize lastPinchViewportSize;
+- (void)acceptPhoto:(UIImage *)photo assetIdentifier:(NSString *)identifier request:(NSProgress *)request;
 @end
 
 @implementation DOCustomGlassWallpaperEditor
 
+- (UIButton *)controlWithTitle:(NSString *)title symbol:(NSString *)symbol action:(SEL)action
+{
+    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
+    configuration.baseForegroundColor = UIColor.whiteColor;
+    configuration.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.38];
+    configuration.background.visualEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(10, symbol ? 10 : 18, 10, symbol ? 10 : 18);
+    if (title) configuration.title = title;
+    if (symbol) configuration.image = [UIImage systemImageNamed:symbol
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium]];
+    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    [button.widthAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:button];
+    return button;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1.0];
-    self.title = DOLocalizedString(@"WallpaperCrop_Title");
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
-        initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
-    self.navigationItem.rightBarButtonItem = self.importRequest
-        ? [[UIBarButtonItem alloc] initWithTitle:DOLocalizedString(@"WallpaperCrop_Apply")
-            style:UIBarButtonItemStyleDone target:self action:@selector(saveCrop)]
-        : [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave
-            target:self action:@selector(saveCrop)];
-
-    UILabel *instructions = [[UILabel alloc] init];
-    instructions.text = DOLocalizedString(@"WallpaperCrop_Instructions");
-    instructions.textAlignment = NSTextAlignmentCenter;
-    instructions.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    instructions.adjustsFontForContentSizeCategory = YES;
-    instructions.numberOfLines = 0;
-    instructions.textColor = UIColor.secondaryLabelColor;
-
-    UIButton *reset = [UIButton buttonWithType:UIButtonTypeSystem];
-    [reset setTitle:DOLocalizedString(@"WallpaperCrop_Reset") forState:UIControlStateNormal];
-    [reset addTarget:self action:@selector(resetCrop) forControlEvents:UIControlEventTouchUpInside];
-    [reset.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
-
-    NSMutableArray<UIView *> *editorButtons = [NSMutableArray arrayWithObject:reset];
-    if (!self.importRequest && self.replaceWallpaper) {
-        UIButton *replace = [UIButton buttonWithType:UIButtonTypeSystem];
-        [replace setTitle:DOLocalizedString(@"WallpaperCrop_Replace") forState:UIControlStateNormal];
-        [replace addTarget:self action:@selector(replaceCurrentWallpaper) forControlEvents:UIControlEventTouchUpInside];
-        [replace.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
-        [editorButtons addObject:replace];
-    }
-    UIStackView *buttonStack = [[UIStackView alloc] initWithArrangedSubviews:editorButtons];
-    buttonStack.axis = UILayoutConstraintAxisHorizontal;
-    buttonStack.alignment = UIStackViewAlignmentFill;
-    buttonStack.distribution = UIStackViewDistributionFillEqually;
-    buttonStack.spacing = 12.0;
-
-    self.previewArea = [[UIView alloc] init];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.previewArea, instructions, buttonStack]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 8.0;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
-        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
-        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
-        [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-4.0],
-    ]];
-
-    self.viewport = [[UIView alloc] init];
+    self.view.backgroundColor = UIColor.blackColor;
+    self.modalInPresentation = YES;
+    self.viewport = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.viewport.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.viewport.clipsToBounds = YES;
-    self.viewport.layer.cornerRadius = 12.0;
-    [self.previewArea addSubview:self.viewport];
+    [self.view addSubview:self.viewport];
     self.photoView = [[UIImageView alloc] initWithImage:self.photo];
     self.photoView.contentMode = UIViewContentModeScaleToFill;
     [self.viewport addSubview:self.photoView];
@@ -660,205 +631,187 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     self.pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(zoom:)];
     self.pinch.delegate = self;
     [self.viewport addGestureRecognizer:self.pinch];
-
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleHomePreview:)];
     [tap requireGestureRecognizerToFail:self.pan];
     [tap requireGestureRecognizerToFail:self.pinch];
     [self.viewport addGestureRecognizer:tap];
-}
+    self.viewport.isAccessibilityElement = YES;
+    self.viewport.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_Title");
+    self.viewport.accessibilityCustomActions = @[[[UIAccessibilityCustomAction alloc]
+        initWithName:DOLocalizedString(@"WallpaperCrop_TogglePreview") target:self selector:@selector(accessibilityTogglePreview:)]];
 
-- (UILabel *)homePreviewLabelWithText:(NSString *)text weight:(UIFontWeight)weight alpha:(CGFloat)alpha
-{
-    UILabel *label = [[UILabel alloc] init];
-    label.text = text;
-    label.textColor = [UIColor colorWithWhite:1.0 alpha:alpha];
-    label.textAlignment = NSTextAlignmentCenter;
-    label.font = [UIFont systemFontOfSize:12.0 weight:weight];
-    label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.65;
-    return label;
-}
+    UIButton *cancel = [self controlWithTitle:DOLocalizedString(@"WallpaperCrop_Cancel") symbol:nil action:@selector(cancel)];
+    UIButton *done = [self controlWithTitle:DOLocalizedString(@"WallpaperCrop_Done") symbol:nil action:@selector(saveCrop)];
+    UIButton *replace = [self controlWithTitle:nil symbol:@"photo.on.rectangle.angled" action:@selector(replaceCurrentWallpaper)];
+    self.doneButton = done;
+    self.replaceButton = replace;
+    replace.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_Replace");
+    replace.enabled = self.replaceWallpaper != nil;
+    self.moreButton = [self controlWithTitle:nil symbol:@"ellipsis" action:nil];
+    self.moreButton.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_More");
+    self.moreButton.showsMenuAsPrimaryAction = YES;
+    [self updateActionsMenu];
 
-- (DOCustomLiquidGlassView *)homePreviewCardWithTitle:(NSString *)title imageName:(NSString *)imageName
-{
-    DOCustomLiquidGlassView *card = [[DOCustomLiquidGlassView alloc] initWithCornerRadius:16.0 baseTintAlpha:0.05];
-    card.userInteractionEnabled = NO;
-    DOCustomGlassApplyMainMaterialProfile(card);
-    [card reloadMaterial];
+    UIImageView *cropIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"crop.rotate"]];
+    cropIcon.tintColor = UIColor.whiteColor;
+    cropIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [cropIcon.widthAnchor constraintEqualToConstant:18].active = YES;
+    [cropIcon.heightAnchor constraintEqualToConstant:18].active = YES;
+    UILabel *instructions = [[UILabel alloc] init];
+    instructions.text = DOLocalizedString(@"WallpaperCrop_Instructions");
+    instructions.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    instructions.adjustsFontForContentSizeCategory = YES;
+    instructions.textColor = UIColor.whiteColor;
+    instructions.textAlignment = NSTextAlignmentCenter;
+    instructions.numberOfLines = 0;
+    instructions.layer.shadowColor = UIColor.blackColor.CGColor;
+    instructions.layer.shadowOpacity = 0.8;
+    instructions.layer.shadowRadius = 4;
+    instructions.layer.shadowOffset = CGSizeMake(0, 1);
+    UIStackView *hint = [[UIStackView alloc] initWithArrangedSubviews:@[cropIcon, instructions]];
+    hint.axis = UILayoutConstraintAxisHorizontal;
+    hint.alignment = UIStackViewAlignmentCenter;
+    hint.spacing = 5;
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+    hint.userInteractionEnabled = NO;
+    [self.view addSubview:hint];
+    self.importIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    self.importIndicator.color = UIColor.whiteColor;
+    self.importIndicator.hidesWhenStopped = YES;
+    self.importIndicator.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importIndicator.accessibilityLabel = DOLocalizedString(@"WallpaperCrop_Loading");
+    [self.view addSubview:self.importIndicator];
 
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:imageName]];
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.tintColor = UIColor.whiteColor;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    UILabel *label = [self homePreviewLabelWithText:title weight:UIFontWeightSemibold alpha:0.92];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    content.axis = UILayoutConstraintAxisVertical;
-    content.alignment = UIStackViewAlignmentCenter;
-    content.spacing = 3.0;
-    [card.contentView addSubview:content];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [content.centerXAnchor constraintEqualToAnchor:card.contentView.centerXAnchor],
-        [content.centerYAnchor constraintEqualToAnchor:card.contentView.centerYAnchor],
-        [content.leadingAnchor constraintGreaterThanOrEqualToAnchor:card.contentView.leadingAnchor constant:3.0],
-        [content.trailingAnchor constraintLessThanOrEqualToAnchor:card.contentView.trailingAnchor constant:-3.0],
-        [icon.widthAnchor constraintEqualToConstant:16.0],
-        [icon.heightAnchor constraintEqualToConstant:16.0]
+        [self.importIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.importIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [cancel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [cancel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [done.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [done.topAnchor constraintEqualToAnchor:cancel.topAnchor],
+        [cancel.trailingAnchor constraintLessThanOrEqualToAnchor:done.leadingAnchor constant:-16],
+        [replace.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [replace.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+        [self.moreButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [self.moreButton.bottomAnchor constraintEqualToAnchor:replace.bottomAnchor],
+        [hint.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [hint.centerYAnchor constraintEqualToAnchor:replace.centerYAnchor],
+        [hint.leadingAnchor constraintGreaterThanOrEqualToAnchor:replace.trailingAnchor constant:12],
+        [hint.trailingAnchor constraintLessThanOrEqualToAnchor:self.moreButton.leadingAnchor constant:-12],
     ]];
-    return card;
+    [self renderPreviewPhoto];
 }
+
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 
 - (void)setupHomePreview
 {
     self.homePreviewVisible = YES;
-    self.homePreviewView = [[UIView alloc] init];
+    self.homePreviewView = [[UIView alloc] initWithFrame:self.viewport.bounds];
     self.homePreviewView.userInteractionEnabled = NO;
+    self.homePreviewView.accessibilityElementsHidden = YES;
     [self.viewport addSubview:self.homePreviewView];
-
-    self.homePreviewBlurView = [[DOCustomWallpaperBlurView alloc] init];
-    self.homePreviewBlurView.blurIntensity = [NSUserDefaults.standardUserDefaults floatForKey:DOCustomGlassBackgroundBlurKey];
-    [self.homePreviewView addSubview:self.homePreviewBlurView];
-
-    self.homePreviewLogoView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"Dopamine"]];
-    self.homePreviewLogoView.contentMode = UIViewContentModeScaleAspectFit;
-    [self.homePreviewView addSubview:self.homePreviewLogoView];
-    self.homePreviewSubtitleLabel = [self homePreviewLabelWithText:@"RootHide • iOS 16" weight:UIFontWeightMedium alpha:0.76];
-    [self.homePreviewView addSubview:self.homePreviewSubtitleLabel];
-
-    self.homePreviewAvatarView = [[UIView alloc] init];
-    self.homePreviewAvatarView.clipsToBounds = YES;
-    self.homePreviewAvatarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
-    [self.homePreviewView addSubview:self.homePreviewAvatarView];
-    UIImage *savedAvatar = DOCustomGlassMediaStoreLoadAvatar();
-    UIImageView *avatar = [[UIImageView alloc] initWithImage:savedAvatar ?:
-        [UIImage systemImageNamed:@"person.crop.circle.fill"]];
-    avatar.frame = self.homePreviewAvatarView.bounds;
-    avatar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    avatar.contentMode = savedAvatar ? UIViewContentModeScaleAspectFill : UIViewContentModeScaleAspectFit;
-    avatar.tintColor = [UIColor colorWithWhite:1.0 alpha:0.92];
-    [self.homePreviewAvatarView addSubview:avatar];
-
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSString *username = [defaults stringForKey:DOCustomGlassUsernameKey];
-    NSString *motto = [defaults stringForKey:DOCustomGlassMottoKey];
-    self.homePreviewUsernameLabel = [self homePreviewLabelWithText:username.length ? username : @"RootHide User"
-                                                            weight:UIFontWeightSemibold alpha:1.0];
-    self.homePreviewSystemLabel = [self homePreviewLabelWithText:[NSString stringWithFormat:@"iOS %@", UIDevice.currentDevice.systemVersion]
-                                                          weight:UIFontWeightMedium alpha:0.72];
-    self.homePreviewMottoLabel = [self homePreviewLabelWithText:motto.length ? motto : @"motto"
-                                                         weight:UIFontWeightRegular alpha:0.78];
-    for (UILabel *label in @[self.homePreviewUsernameLabel, self.homePreviewSystemLabel, self.homePreviewMottoLabel])
-        [self.homePreviewView addSubview:label];
-
-    self.homePreviewSettingsCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Settings_Title") imageName:@"gearshape"];
-    self.homePreviewCreditsCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Credits_Title") imageName:@"info.circle"];
-    self.homePreviewThemeCard = [self homePreviewCardWithTitle:@"主题设置" imageName:@"slider.horizontal.3"];
-    self.homePreviewRestartCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Menu_Restart_SpringBoard_Title") imageName:@"arrow.clockwise"];
-    self.homePreviewJailbreakCard = [self homePreviewCardWithTitle:DOLocalizedString(@"Button_Jailbreak_Title") imageName:@"lock.open"];
-    for (UIView *card in @[self.homePreviewSettingsCard, self.homePreviewCreditsCard, self.homePreviewThemeCard,
-                           self.homePreviewRestartCard, self.homePreviewJailbreakCard])
-        [self.homePreviewView addSubview:card];
+    self.homePreviewPhotoView = [[UIImageView alloc] initWithImage:self.photo];
+    self.homePreviewPhotoView.contentMode = UIViewContentModeScaleToFill;
+    [self.homePreviewView addSubview:self.homePreviewPhotoView];
+    self.homePreviewScrim = [CAGradientLayer layer];
+    self.homePreviewScrim.locations = @[@0.0, @0.22, @0.48, @0.74, @1.0];
+    self.homePreviewScrim.startPoint = CGPointMake(0.5, 0);
+    self.homePreviewScrim.endPoint = CGPointMake(0.5, 1);
+    self.homePreviewScrim.actions = @{@"bounds": NSNull.null, @"position": NSNull.null, @"colors": NSNull.null};
+    [self.homePreviewView.layer addSublayer:self.homePreviewScrim];
+    self.homePreviewController = [[DOMainViewController alloc] initForWallpaperPreview];
+    [self addChildViewController:self.homePreviewController];
+    self.homePreviewController.view.frame = self.homePreviewView.bounds;
+    self.homePreviewController.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.homePreviewView addSubview:self.homePreviewController.view];
+    [self.homePreviewController didMoveToParentViewController:self];
 }
 
-- (CGSize)homeViewportSize
+- (void)renderPreviewPhoto
 {
-    // The shared background fills the scene's root window, not the editor's
-    // safe area or the portion left over below its navigation bar.
-    UIWindow *window = self.view.window;
-    return window ? window.bounds.size : self.view.bounds.size;
+    NSUInteger generation = ++self.photoGeneration;
+    UIImage *photo = self.photo;
+    CGFloat intensity = [NSUserDefaults.standardUserDefaults floatForKey:DOCustomGlassBackgroundBlurKey];
+    self.homePreviewPhotoView.image = photo;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        UIImage *rendered = DOCustomGlassNavigationCreateBlurredImage(photo, intensity);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (weakSelf && weakSelf.photoGeneration == generation)
+                weakSelf.homePreviewPhotoView.image = rendered;
+        });
+    });
 }
+
+- (void)acceptPhoto:(UIImage *)photo assetIdentifier:(NSString *)identifier request:(NSProgress *)request
+{
+    [self.importRequest cancel];
+    self.photo = photo;
+    self.assetIdentifier = identifier;
+    self.filename = nil;
+    self.importRequest = request;
+    self.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
+    self.photoView.image = photo;
+    [self renderPreviewPhoto];
+    [self layoutPhoto];
+    [self updateActionsMenu];
+}
+
+- (void)setImporting:(BOOL)importing
+{
+    self.doneButton.enabled = !importing;
+    self.replaceButton.enabled = !importing && self.replaceWallpaper != nil;
+    self.moreButton.enabled = !importing;
+    self.viewport.userInteractionEnabled = !importing;
+    if (importing) [self.importIndicator startAnimating];
+    else [self.importIndicator stopAnimating];
+}
+
+- (CGSize)homeViewportSize { return self.view.bounds.size; }
 
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    CGSize home = [self homeViewportSize];
-    CGSize area = self.previewArea.bounds.size;
-    if (home.width <= 0 || home.height <= 0 || area.width <= 0 || area.height <= 0)
-        return;
-    CGFloat scale = MIN(area.width / home.width, area.height / home.height);
-    CGSize preview = CGSizeMake(home.width * scale, home.height * scale);
-    self.viewport.frame = CGRectMake((area.width - preview.width) / 2, (area.height - preview.height) / 2,
-                                     preview.width, preview.height);
-    [self layoutPhoto];
-    [self layoutHomePreview];
-}
-
-- (void)layoutHomePreview
-{
-    CGSize size = self.viewport.bounds.size;
-    if (size.width <= 0 || size.height <= 0)
-        return;
-    CGFloat width = size.width, height = size.height;
-    CGFloat scale = width / 390.0;
+    // Full scene coordinates: controls overlay the preview, never shrink it.
+    self.viewport.frame = self.view.bounds;
     self.homePreviewView.frame = self.viewport.bounds;
-    self.homePreviewBlurView.frame = self.homePreviewView.bounds;
-    self.homePreviewLogoView.frame = CGRectMake(width * 0.22, height * 0.035, width * 0.56, height * 0.065);
-    self.homePreviewSubtitleLabel.frame = CGRectMake(width * 0.12, height * 0.095, width * 0.76, height * 0.026);
-
-    CGFloat avatarSize = width * 0.18;
-    self.homePreviewAvatarView.frame = CGRectMake((width - avatarSize) / 2.0, height * 0.145, avatarSize, avatarSize);
-    self.homePreviewAvatarView.layer.cornerRadius = avatarSize / 2.0;
-    self.homePreviewUsernameLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewAvatarView.frame) + height * 0.015,
-                                                     width * 0.80, height * 0.030);
-    self.homePreviewSystemLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewUsernameLabel.frame),
-                                                   width * 0.80, height * 0.025);
-    self.homePreviewMottoLabel.frame = CGRectMake(width * 0.10, CGRectGetMaxY(self.homePreviewSystemLabel.frame) + height * 0.006,
-                                                  width * 0.80, height * 0.028);
-
-    CGFloat gridTop = height * 0.405, gridHeight = height * 0.30, gap = width * 0.025;
-    CGFloat left = width * 0.07, totalWidth = width * 0.86;
-    CGFloat leftWidth = totalWidth * 0.35, rightWidth = totalWidth - leftWidth - gap;
-    self.homePreviewSettingsCard.frame = CGRectMake(left, gridTop, leftWidth, (gridHeight - gap) / 2.0);
-    self.homePreviewCreditsCard.frame = CGRectMake(left, CGRectGetMaxY(self.homePreviewSettingsCard.frame) + gap,
-                                                   leftWidth, (gridHeight - gap) / 2.0);
-    CGFloat rightX = left + leftWidth + gap;
-    self.homePreviewThemeCard.frame = CGRectMake(rightX, gridTop, rightWidth, gridHeight * 0.28);
-    self.homePreviewRestartCard.frame = CGRectMake(rightX, CGRectGetMaxY(self.homePreviewThemeCard.frame) + gap,
-                                                   rightWidth, gridHeight * 0.72 - gap);
-    self.homePreviewJailbreakCard.frame = CGRectMake(width * 0.08, height * 0.82, width * 0.84, height * 0.062);
-
-    self.homePreviewSubtitleLabel.font = [UIFont systemFontOfSize:MAX(7.0, 11.0 * scale) weight:UIFontWeightMedium];
-    self.homePreviewUsernameLabel.font = [UIFont systemFontOfSize:MAX(8.0, 17.0 * scale) weight:UIFontWeightSemibold];
-    self.homePreviewSystemLabel.font = [UIFont systemFontOfSize:MAX(7.0, 13.0 * scale) weight:UIFontWeightMedium];
-    self.homePreviewMottoLabel.font = [UIFont systemFontOfSize:MAX(7.0, 14.0 * scale) weight:UIFontWeightRegular];
-    for (DOCustomLiquidGlassView *card in @[self.homePreviewSettingsCard, self.homePreviewCreditsCard,
-                                             self.homePreviewThemeCard, self.homePreviewRestartCard,
-                                             self.homePreviewJailbreakCard]) {
-        card.preferredCornerRadius = MAX(7.0, MIN(CGRectGetHeight(card.bounds) / 2.0, 24.0 * scale));
-        [card setNeedsLayout];
-    }
+    self.homePreviewController.view.frame = self.homePreviewView.bounds;
+    self.homePreviewScrim.frame = self.homePreviewView.bounds;
+    [self layoutPhoto];
 }
 
 - (void)layoutPhoto
 {
-    CGSize home = [self homeViewportSize];
-    if (home.width <= 0)
-        return;
-    CGFloat scale = CGRectGetWidth(self.viewport.bounds) / home.width;
-    CGSize size = self.photo.size;
+    CGSize home = [self homeViewportSize], image = self.photo.size;
     DOCustomGlassWallpaperRect frame = DOCustomGlassWallpaperFrame(home.width, home.height,
-                                                                  size.width, size.height, self.crop);
-    self.photoView.frame = CGRectMake(frame.x * scale, frame.y * scale, frame.width * scale, frame.height * scale);
+        image.width, image.height, self.crop);
+    CGRect rect = CGRectMake(frame.x, frame.y, frame.width, frame.height);
+    self.photoView.frame = rect;
+    self.homePreviewPhotoView.frame = rect;
+    static const CGFloat sampleY[] = {0.08, 0.25, 0.48, 0.72, 0.92};
+    static const CGFloat bias[] = {0.035, 0.018, 0.0, 0.028, 0.045};
+    NSMutableArray *colors = [NSMutableArray arrayWithCapacity:5];
+    for (NSUInteger index = 0; index < 5; index++) {
+        CGFloat luminance = DOCustomGlassWallpaperEffectiveLuminance(self.photo, self.photoView, self.viewport, sampleY[index]);
+        CGFloat alpha = DOCustomGlassNavigationScrimAlpha(luminance, bias[index]);
+        [colors addObject:(id)[UIColor colorWithWhite:0 alpha:alpha].CGColor];
+    }
+    self.homePreviewScrim.colors = colors;
 }
 
 - (void)moveFrom:(CGPoint)previous to:(CGPoint)current scale:(CGFloat)zoom
 {
     CGSize home = [self homeViewportSize], image = self.photo.size;
-    CGFloat width = CGRectGetWidth(self.viewport.bounds);
-    if (width <= 0)
-        return;
-    CGFloat ratio = home.width / width;
     self.crop = DOCustomGlassWallpaperMove(home.width, home.height, image.width, image.height, self.crop,
-                                           previous.x * ratio, previous.y * ratio,
-                                           current.x * ratio, current.y * ratio, zoom);
+        previous.x, previous.y, current.x, current.y, zoom);
     [self layoutPhoto];
 }
 
 - (void)drag:(UIPanGestureRecognizer *)gesture
 {
-    if (gesture.state != UIGestureRecognizerStateChanged)
-        return;
+    if (gesture.state != UIGestureRecognizerStateChanged) return;
     CGPoint delta = [gesture translationInView:self.viewport];
     [gesture setTranslation:CGPointZero inView:self.viewport];
     if (self.pinch.state != UIGestureRecognizerStateBegan && self.pinch.state != UIGestureRecognizerStateChanged)
@@ -889,43 +842,75 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
     [self layoutPhoto];
 }
 
+- (void)setPreviewVisibility
+{
+    self.homePreviewVisible = !self.homePreviewVisible;
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.18 animations:^{
+        self.homePreviewView.alpha = self.homePreviewVisible ? 1.0 : 0.0;
+    }];
+}
+
 - (void)toggleHomePreview:(UITapGestureRecognizer *)gesture
 {
-    if (gesture.state != UIGestureRecognizerStateEnded)
-        return;
-    self.homePreviewVisible = !self.homePreviewVisible;
-    [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionBeginFromCurrentState |
-        UIViewAnimationOptionCurveEaseInOut animations:^{
-        self.homePreviewView.alpha = self.homePreviewVisible ? 1.0 : 0.0;
-    } completion:nil];
+    if (gesture.state == UIGestureRecognizerStateEnded) [self setPreviewVisibility];
+}
+
+- (BOOL)accessibilityTogglePreview:(UIAccessibilityCustomAction *)action
+{
+    [self setPreviewVisibility];
+    return YES;
+}
+
+- (void)updateActionsMenu
+{
+    __weak typeof(self) weakSelf = self;
+    // Rebuild on every presentation so deletion in Photos is reflected on return.
+    self.moreButton.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:
+        ^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        UIAction *show = [UIAction actionWithTitle:DOLocalizedString(@"WallpaperCrop_ShowInLibrary")
+            image:[UIImage systemImageNamed:@"photo"] identifier:nil handler:^(__kindof UIAction *action) {
+            [weakSelf showPhotoInLibrary];
+        }];
+        if (!DOCustomGlassPhotoCanLocate(weakSelf.assetIdentifier))
+            show.attributes = UIMenuElementAttributesDisabled;
+        UIAction *reset = [UIAction actionWithTitle:DOLocalizedString(@"WallpaperCrop_Reset")
+            image:[UIImage systemImageNamed:@"arrow.counterclockwise"] identifier:nil handler:^(__kindof UIAction *action) {
+            [weakSelf resetCrop];
+        }];
+        completion(@[show, reset]);
+    }]]];
+}
+
+- (void)showPhotoInLibrary
+{
+    if (DORHSupporterIsVerified() && DOCustomGlassPhotoOpenOriginal(self.assetIdentifier)) return;
+    [self showFailure:DOLocalizedString(@"WallpaperCrop_LocateFailed")];
 }
 
 - (void)replaceCurrentWallpaper
 {
-    dispatch_block_t replaceWallpaper = self.replaceWallpaper;
-    [self dismissViewControllerAnimated:YES completion:replaceWallpaper];
+    if (self.replaceWallpaper) self.replaceWallpaper();
 }
 
 - (void)cancel
 {
     [self.importRequest cancel];
+    if (self.didCancel) self.didCancel();
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)saveCrop
 {
     if (self.importRequest && DORHSupporterIsVerified()) {
-        self.navigationItem.leftBarButtonItem.enabled = NO;
-        self.navigationItem.rightBarButtonItem.enabled = NO;
         self.view.userInteractionEnabled = NO;
         UIImage *photo = self.photo;
+        NSString *identifier = self.assetIdentifier;
         NSProgress *request = self.importRequest;
         DOCustomGlassWallpaperCrop crop = self.crop;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            BOOL saved = DORHSupporterIsVerified() && DOCustomGlassWallpaperSaveNewPhoto(photo, crop, request);
+            BOOL saved = DORHSupporterIsVerified() &&
+                DOCustomGlassWallpaperSaveNewPhotoWithAsset(photo, crop, request, identifier);
             dispatch_async(dispatch_get_main_queue(), ^{
-                self.navigationItem.leftBarButtonItem.enabled = YES;
-                self.navigationItem.rightBarButtonItem.enabled = YES;
                 self.view.userInteractionEnabled = YES;
                 [self finishSavingCrop:saved];
             });
@@ -936,19 +921,23 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
         DOCustomGlassWallpaperWriteCrop(self.filename, self.crop)];
 }
 
+- (void)showFailure:(NSString *)message
+{
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"WallpaperCrop_Title")
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Supporter_OK")
+        style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)finishSavingCrop:(BOOL)saved
 {
     if (saved) {
-        if (self.didSave)
-            self.didSave();
+        if (self.didSave) self.didSave();
         [self dismissViewControllerAnimated:YES completion:nil];
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"WallpaperCrop_Title")
-        message:DOLocalizedString(@"WallpaperCrop_SaveFailed") preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Supporter_OK")
-                                             style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self showFailure:DOLocalizedString(@"WallpaperCrop_SaveFailed")];
 }
 
 @end
@@ -956,6 +945,7 @@ static UIButton *DOCustomGlassBackButton(UIViewController *controller)
 @interface DOCustomGlassThemeSettingsViewController () <PHPickerViewControllerDelegate>
 
 @property(nonatomic, strong) NSProgress *wallpaperImport;
+@property(nonatomic, weak) DOCustomGlassWallpaperEditor *activeWallpaperEditor;
 @property UIImageView *customGlassBackgroundImageView;
 @property(nonatomic, assign) BOOL supporterAuthorizationKnown;
 @property(nonatomic, assign) BOOL supporterAuthorizationVerified;
@@ -1429,10 +1419,13 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
 
 - (void)presentWallpaperEditor:(DOCustomGlassWallpaperEditor *)editor
 {
-    UINavigationController *modal = [[UINavigationController alloc] initWithRootViewController:editor];
-    modal.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    modal.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:modal animated:YES completion:nil];
+    self.activeWallpaperEditor = editor;
+    __weak typeof(self) weakSelf = self;
+    editor.replaceWallpaper = ^{ [weakSelf presentCustomGlassBackgroundPicker]; };
+    editor.didCancel = ^{ [weakSelf.wallpaperImport cancel]; };
+    editor.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    editor.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:editor animated:YES completion:nil];
 }
 
 - (void)presentWallpaperCropEditor
@@ -1446,6 +1439,7 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
         if (editor.filename) {
             editor.photo = DOCustomGlassMediaStoreLoadWallpaper();
             editor.crop = DOCustomGlassWallpaperReadCrop(editor.filename);
+            editor.assetIdentifier = DOCustomGlassWallpaperReadPhotoAsset(editor.filename);
         }
     }
     if (!editor.photo)
@@ -1456,9 +1450,6 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
         [UIApplication.sharedApplication ignoreSnapshotOnNextApplicationLaunch];
         [weakSelf.navigationController customGlassRefreshSharedBackground];
         [NSNotificationCenter.defaultCenter postNotificationName:DOCustomGlassThemeDidChangeNotification object:nil];
-    };
-    editor.replaceWallpaper = ^{
-        [weakSelf presentCustomGlassBackgroundPicker];
     };
     [self presentWallpaperEditor:editor];
 }
@@ -1476,7 +1467,7 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
     if (![self requireCustomGlassSupporterAuthorization])
         return;
 
-    PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] init];
+    PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] initWithPhotoLibrary:PHPhotoLibrary.sharedPhotoLibrary];
     configuration.filter = [PHPickerFilter anyFilterMatchingSubfilters:@[
         [PHPickerFilter imagesFilter],
         [PHPickerFilter livePhotosFilter],
@@ -1487,7 +1478,8 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
 
     PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:configuration];
     picker.delegate = self;
-    [self presentViewController:picker animated:YES completion:nil];
+    UIViewController *presenter = self.activeWallpaperEditor.viewIfLoaded.window ? self.activeWallpaperEditor : self;
+    [presenter presentViewController:picker animated:YES completion:nil];
 }
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
@@ -1501,19 +1493,25 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
 
 - (void)importWallpaperPickerResult:(PHPickerResult *)result
 {
-    if (!result || !self.view.window || !DORHSupporterIsVerified())
+    DOCustomGlassWallpaperEditor *targetEditor = self.activeWallpaperEditor;
+    if (!result || !(targetEditor.viewIfLoaded.window || self.view.window) || !DORHSupporterIsVerified())
         return;
 
     NSProgress *request = [NSProgress progressWithTotalUnitCount:1];
     @synchronized(NSUserDefaults.class) {
-        [self.wallpaperImport cancel];
+        // The old draft stays usable if the new provider fails to load.
+        if (self.wallpaperImport != targetEditor.importRequest) [self.wallpaperImport cancel];
         self.wallpaperImport = request;
     }
     NSItemProvider *provider = result.itemProvider;
     __weak typeof(self) weakSelf = self;
+    __weak DOCustomGlassWallpaperEditor *weakEditor = targetEditor;
+    [targetEditor setImporting:YES];
+    __block BOOL editingStaticPhoto = NO;
 
     void (^finishWallpaperImport)(BOOL) = ^(BOOL saved) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            [weakEditor setImporting:NO];
             if (!saved || request.cancelled)
                 return;
 
@@ -1526,12 +1524,17 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                 postNotificationName:DOCustomGlassThemeDidChangeNotification object:nil];
             [weakSelf syncAppearanceControlsFromDefaults];
             [weakSelf applyAppearancePreviewAndPersist:NO];
+            // Video and Live Photo retain their existing direct-import behavior.
+            if (!editingStaticPhoto && weakEditor.presentingViewController)
+                [weakEditor dismissViewControllerAnimated:YES completion:nil];
         });
     };
 
     void (^importStaticImage)(void) = ^{
-        if (request.cancelled || !weakSelf || ![provider canLoadObjectOfClass:UIImage.class])
+        if (request.cancelled || !weakSelf || ![provider canLoadObjectOfClass:UIImage.class]) {
+            finishWallpaperImport(NO);
             return;
+        }
 
         [provider loadObjectOfClass:UIImage.class
                   completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
@@ -1539,21 +1542,34 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                 return;
             if (error || ![object isKindOfClass:UIImage.class]) {
                 NSLog(@"[CustomGlass][Wallpaper] image provider failed: %@", error);
+                finishWallpaperImport(NO);
                 return;
             }
 
             UIImage *photo = (UIImage *)object;
             dispatch_async(dispatch_get_main_queue(), ^{
                 DOCustomGlassThemeSettingsViewController *settings = weakSelf;
-                if (request.cancelled || !settings.view.window || settings.presentedViewController ||
-                    settings.navigationController.topViewController != settings || !DORHSupporterIsVerified())
+                DOCustomGlassWallpaperEditor *editor = weakEditor;
+                if (request.cancelled || !settings || !DORHSupporterIsVerified() ||
+                    (editor ? !editor.viewIfLoaded.window : (!settings.view.window || settings.presentedViewController)) ||
+                    settings.navigationController.topViewController != settings) {
+                    finishWallpaperImport(NO);
                     return;
-                DOCustomGlassWallpaperEditor *editor = [[DOCustomGlassWallpaperEditor alloc] init];
-                editor.photo = photo;
-                editor.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
-                editor.importRequest = request;
+                }
+                if (editor) {
+                    [editor acceptPhoto:photo assetIdentifier:result.assetIdentifier request:request];
+                    [editor setImporting:NO];
+                }
+                else {
+                    editor = [[DOCustomGlassWallpaperEditor alloc] init];
+                    editor.photo = photo;
+                    editor.assetIdentifier = result.assetIdentifier;
+                    editor.crop = (DOCustomGlassWallpaperCrop){1, 0, 0};
+                    editor.importRequest = request;
+                }
+                editingStaticPhoto = YES;
                 editor.didSave = ^{ finishWallpaperImport(YES); };
-                [settings presentWallpaperEditor:editor];
+                if (!editor.presentingViewController) [settings presentWallpaperEditor:editor];
             });
         }];
     };
@@ -1603,6 +1619,7 @@ static void DOCustomGlassExportLivePhoto(PHLivePhoto *livePhoto,
                 return;
             if (error || !fileURL) {
                 NSLog(@"[CustomGlass][VideoWallpaper] provider failed: %@", error);
+                finishWallpaperImport(NO);
                 return;
             }
 

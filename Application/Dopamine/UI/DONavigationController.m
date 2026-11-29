@@ -178,7 +178,7 @@ static id DOCustomGlassNavigationCreateCAFilter(NSString *type)
 // Static-photo wallpaper blur stays image-based to avoid the cold-launch
 // CABackdrop attachment race. Video wallpaper intentionally bypasses the
 // full-screen wallpaper-blur pass to avoid continuous per-frame composition.
-static UIImage *DOCustomGlassNavigationCreateBlurredImage(UIImage *image, CGFloat blurIntensity)
+UIImage *DOCustomGlassNavigationCreateBlurredImage(UIImage *image, CGFloat blurIntensity)
 {
     if (!image || !image.CGImage)
         return image;
@@ -286,7 +286,7 @@ static CGFloat DOCustomGlassNavigationEffectiveLuminanceForCrop(CGImageRef crop)
     return DOCustomGlassNavigationClamp01(mean + (sqrt(variance) * 0.30));
 }
 
-static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hierarchyBias)
+CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hierarchyBias)
 {
     // Apple-style restraint: dark media receives essentially no intervention.
     // Dimming ramps non-linearly only when the local media gets bright, with a
@@ -294,6 +294,61 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
     CGFloat t = DOCustomGlassNavigationClamp01((luminance - 0.30) / 0.62);
     CGFloat adaptive = 0.30 * pow(t, 1.45);
     return MIN(0.35, adaptive + (hierarchyBias * t));
+}
+
+CGFloat DOCustomGlassWallpaperEffectiveLuminance(UIImage *image, UIImageView *imageView, UIView *viewport, CGFloat normalizedY)
+{
+    CGImageRef cgImage = image.CGImage;
+    if (!cgImage || CGRectIsEmpty(imageView.bounds) || CGRectIsEmpty(viewport.bounds))
+        return 0.28;
+
+    CGSize imagePointSize = image.size;
+    if (imagePointSize.width <= 0.0 || imagePointSize.height <= 0.0)
+        return 0.28;
+
+    CGFloat viewportWidth = CGRectGetWidth(viewport.bounds);
+    CGFloat viewportHeight = CGRectGetHeight(viewport.bounds);
+    CGPoint viewportCenter = CGPointMake(CGRectGetMidX(viewport.bounds),
+                                         viewportHeight * DOCustomGlassNavigationClamp01(normalizedY));
+    CGPoint centerInImageView = [viewport convertPoint:viewportCenter toView:imageView];
+
+    CGFloat scale = MAX(CGRectGetWidth(imageView.bounds) / imagePointSize.width,
+                        CGRectGetHeight(imageView.bounds) / imagePointSize.height);
+    CGFloat renderedWidth = imagePointSize.width * scale;
+    CGFloat renderedHeight = imagePointSize.height * scale;
+    CGFloat offsetX = (CGRectGetWidth(imageView.bounds) - renderedWidth) * 0.5;
+    CGFloat offsetY = (CGRectGetHeight(imageView.bounds) - renderedHeight) * 0.5;
+
+    CGFloat normalizedX = (centerInImageView.x - offsetX) / MAX(renderedWidth, 1.0);
+    CGFloat sourceY = (centerInImageView.y - offsetY) / MAX(renderedHeight, 1.0);
+    normalizedX = DOCustomGlassNavigationClamp01(normalizedX);
+    sourceY = DOCustomGlassNavigationClamp01(sourceY);
+
+    size_t pixelWidth = CGImageGetWidth(cgImage);
+    size_t pixelHeight = CGImageGetHeight(cgImage);
+
+    // Average most of the visible width, not one point. A 13% screen-height
+    // band keeps the response local while avoiding flicker from tiny details.
+    CGFloat visibleWidthFraction = MIN(1.0, viewportWidth / MAX(renderedWidth, 1.0));
+    CGFloat visibleHeightFraction = MIN(1.0, viewportHeight / MAX(renderedHeight, 1.0));
+    CGFloat sampleWidth = MAX(8.0, pixelWidth * visibleWidthFraction * 0.84);
+    CGFloat sampleHeight = MAX(8.0, pixelHeight * visibleHeightFraction * 0.13);
+    CGFloat centerX = normalizedX * pixelWidth;
+    CGFloat centerY = sourceY * pixelHeight;
+
+    CGRect cropRect = CGRectMake(centerX - sampleWidth * 0.5,
+                                 centerY - sampleHeight * 0.5,
+                                 sampleWidth,
+                                 sampleHeight);
+    cropRect = CGRectIntersection(cropRect, CGRectMake(0.0, 0.0, pixelWidth, pixelHeight));
+    if (CGRectIsEmpty(cropRect))
+        return 0.28;
+
+    CGImageRef crop = CGImageCreateWithImageInRect(cgImage, cropRect);
+    CGFloat luminance = DOCustomGlassNavigationEffectiveLuminanceForCrop(crop);
+    if (crop)
+        CGImageRelease(crop);
+    return luminance;
 }
 
 @interface DONavigationController ()
@@ -938,59 +993,8 @@ static CGFloat DOCustomGlassNavigationScrimAlpha(CGFloat luminance, CGFloat hier
 
 - (CGFloat)customGlassWallpaperEffectiveLuminanceAtNormalizedY:(CGFloat)normalizedY
 {
-    UIImageView *imageView = self.backgroundImageView;
-    UIImage *image = self.customGlassBackgroundSourceImage;
-    CGImageRef cgImage = image.CGImage;
-    if (!cgImage || CGRectIsEmpty(imageView.bounds) || CGRectIsEmpty(self.view.bounds))
-        return 0.28;
-
-    CGSize imagePointSize = image.size;
-    if (imagePointSize.width <= 0.0 || imagePointSize.height <= 0.0)
-        return 0.28;
-
-    CGFloat viewportWidth = CGRectGetWidth(self.view.bounds);
-    CGFloat viewportHeight = CGRectGetHeight(self.view.bounds);
-    CGPoint viewportCenter = CGPointMake(CGRectGetMidX(self.view.bounds),
-                                         viewportHeight * DOCustomGlassNavigationClamp01(normalizedY));
-    CGPoint centerInImageView = [self.view convertPoint:viewportCenter toView:imageView];
-
-    CGFloat scale = MAX(CGRectGetWidth(imageView.bounds) / imagePointSize.width,
-                        CGRectGetHeight(imageView.bounds) / imagePointSize.height);
-    CGFloat renderedWidth = imagePointSize.width * scale;
-    CGFloat renderedHeight = imagePointSize.height * scale;
-    CGFloat offsetX = (CGRectGetWidth(imageView.bounds) - renderedWidth) * 0.5;
-    CGFloat offsetY = (CGRectGetHeight(imageView.bounds) - renderedHeight) * 0.5;
-
-    CGFloat normalizedX = (centerInImageView.x - offsetX) / MAX(renderedWidth, 1.0);
-    CGFloat sourceY = (centerInImageView.y - offsetY) / MAX(renderedHeight, 1.0);
-    normalizedX = DOCustomGlassNavigationClamp01(normalizedX);
-    sourceY = DOCustomGlassNavigationClamp01(sourceY);
-
-    size_t pixelWidth = CGImageGetWidth(cgImage);
-    size_t pixelHeight = CGImageGetHeight(cgImage);
-
-    // Average most of the visible width, not one point. A 13% screen-height
-    // band keeps the response local while avoiding flicker from tiny details.
-    CGFloat visibleWidthFraction = MIN(1.0, viewportWidth / MAX(renderedWidth, 1.0));
-    CGFloat visibleHeightFraction = MIN(1.0, viewportHeight / MAX(renderedHeight, 1.0));
-    CGFloat sampleWidth = MAX(8.0, pixelWidth * visibleWidthFraction * 0.84);
-    CGFloat sampleHeight = MAX(8.0, pixelHeight * visibleHeightFraction * 0.13);
-    CGFloat centerX = normalizedX * pixelWidth;
-    CGFloat centerY = sourceY * pixelHeight;
-
-    CGRect cropRect = CGRectMake(centerX - sampleWidth * 0.5,
-                                 centerY - sampleHeight * 0.5,
-                                 sampleWidth,
-                                 sampleHeight);
-    cropRect = CGRectIntersection(cropRect, CGRectMake(0.0, 0.0, pixelWidth, pixelHeight));
-    if (CGRectIsEmpty(cropRect))
-        return 0.28;
-
-    CGImageRef crop = CGImageCreateWithImageInRect(cgImage, cropRect);
-    CGFloat luminance = DOCustomGlassNavigationEffectiveLuminanceForCrop(crop);
-    if (crop)
-        CGImageRelease(crop);
-    return luminance;
+    return DOCustomGlassWallpaperEffectiveLuminance(self.customGlassBackgroundSourceImage,
+        self.backgroundImageView, self.view, normalizedY);
 }
 
 - (void)customGlassUpdateWallpaperScrimIfNeeded

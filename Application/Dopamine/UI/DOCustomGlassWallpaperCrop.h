@@ -67,6 +67,16 @@ static inline DOCustomGlassWallpaperCrop DOCustomGlassWallpaperMove(double width
 #import "DOCustomGlassMediaStore.h"
 
 static NSString * const DOCustomGlassWallpaperCropKey = @"DOCustomGlassTheme.WallpaperCrop";
+static NSString * const DOCustomGlassWallpaperPhotoAssetKey = @"DOCustomGlassTheme.WallpaperPhotoAsset";
+
+// PhotoKit local identifiers include a library suffix. Photos routing expects
+// only the UUID, never the complete identifier or the wallpaper file name.
+static inline NSString *DOCustomGlassWallpaperPhotoUUID(NSString *identifier)
+{
+    if (![identifier isKindOfClass:NSString.class]) return nil;
+    NSString *component = [identifier componentsSeparatedByString:@"/"].firstObject;
+    return [[NSUUID alloc] initWithUUIDString:component].UUIDString;
+}
 
 static inline NSString *DOCustomGlassWallpaperStaticFilename(void)
 {
@@ -90,14 +100,23 @@ static inline DOCustomGlassWallpaperCrop DOCustomGlassWallpaperReadCrop(NSString
     return (DOCustomGlassWallpaperCrop){1, 0, 0};
 }
 
+static inline NSString *DOCustomGlassWallpaperReadPhotoAsset(NSString *filename)
+{
+    NSDictionary *entry = [NSUserDefaults.standardUserDefaults dictionaryForKey:DOCustomGlassWallpaperPhotoAssetKey];
+    if (filename.length && [filename isEqualToString:DOCustomGlassWallpaperStaticFilename()] &&
+        [filename isEqual:entry[@"filename"]] && DOCustomGlassWallpaperPhotoUUID(entry[@"assetIdentifier"]))
+        return entry[@"assetIdentifier"];
+    return nil;
+}
+
 static inline NSDictionary *DOCustomGlassWallpaperCropEntry(NSString *filename, DOCustomGlassWallpaperCrop crop)
 {
     crop = DOCustomGlassWallpaperNormalize(crop);
     return @{@"filename": filename, @"zoom": @(crop.zoom), @"x": @(crop.x), @"y": @(crop.y)};
 }
 
-static inline BOOL DOCustomGlassWallpaperSaveNewPhoto(UIImage *image, DOCustomGlassWallpaperCrop crop,
-                                                     NSProgress *request)
+static inline BOOL DOCustomGlassWallpaperSaveNewPhotoWithAsset(UIImage *image, DOCustomGlassWallpaperCrop crop,
+                                                              NSProgress *request, NSString *assetIdentifier)
 {
     if (!request || request.cancelled)
         return NO;
@@ -110,12 +129,20 @@ static inline BOOL DOCustomGlassWallpaperSaveNewPhoto(UIImage *image, DOCustomGl
         DOCustomGlassMediaStoreWallpaperFilenameKey: filename,
         DOCustomGlassMediaStoreWallpaperVideoFilenameKey: NSNull.null,
         DOCustomGlassWallpaperCropKey: DOCustomGlassWallpaperCropEntry(filename, crop),
+        DOCustomGlassWallpaperPhotoAssetKey: DOCustomGlassWallpaperPhotoUUID(assetIdentifier)
+            ? @{@"filename": filename, @"assetIdentifier": assetIdentifier} : (id)NSNull.null,
     };
     if (!DOCustomGlassMediaStoreCommit(changes, request)) {
         DOCustomGlassMediaStoreRemoveFile(filename);
         return NO;
     }
     return YES;
+}
+
+static inline BOOL DOCustomGlassWallpaperSaveNewPhoto(UIImage *image, DOCustomGlassWallpaperCrop crop,
+                                                     NSProgress *request)
+{
+    return DOCustomGlassWallpaperSaveNewPhotoWithAsset(image, crop, request, nil);
 }
 
 static inline BOOL DOCustomGlassWallpaperWriteCrop(NSString *filename, DOCustomGlassWallpaperCrop crop)

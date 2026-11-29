@@ -17,6 +17,7 @@ const material = read(ui + 'DOCustomGlassView.h');
 const media = read(ui + 'DOCustomGlassMediaStore.h');
 const sync = read(ui + 'DOCustomGlassThemeSync.h');
 const wallpaperCrop = read(ui + 'DOCustomGlassWallpaperCrop.h');
+const photoNavigation = read(ui + 'DOCustomGlassPhotoNavigation.h');
 const environment = read('Application/Dopamine/Jailbreak/DOEnvironmentManager.m');
 const project = read('Application/Dopamine.xcodeproj/project.pbxproj');
 const startup = read('Application/Dopamine/main.m');
@@ -337,7 +338,12 @@ test('static wallpaper editor previews the home and shared background uses the s
   assert.match(editor, /UITapGestureRecognizer alloc.*toggleHomePreview/s);
   assert.match(editor, /requireGestureRecognizerToFail:self\.pan/);
   assert.match(editor, /requireGestureRecognizerToFail:self\.pinch/);
-  assert.match(editor, /homePreviewBlurView\.blurIntensity = \[NSUserDefaults\.standardUserDefaults floatForKey:DOCustomGlassBackgroundBlurKey\]/);
+  assert.match(editor, /DOCustomGlassNavigationCreateBlurredImage\(photo, intensity\)/);
+  assert.match(editor, /DOMainViewController alloc\] initForWallpaperPreview/);
+  assert.match(editor, /self\.viewport\.frame = self\.view\.bounds/);
+  assert.match(editor, /self\.homePreviewController\.view\.frame = self\.homePreviewView\.bounds/);
+  assert.match(editor, /DOCustomGlassWallpaperEffectiveLuminance\(self\.photo, self\.photoView/);
+  assert.doesNotMatch(editor, /homePreviewCardWithTitle|homePreviewLogoView|previewArea|navigationItem/);
   assert.match(editor, /self\.homePreviewView\.alpha = self\.homePreviewVisible \? 1\.0 : 0\.0/);
   assert.doesNotMatch(editor, /效果预览|仅壁纸|Home Preview|Wallpaper Only/);
   assert.match(editor, /DOCustomGlassWallpaperMove\(/);
@@ -358,7 +364,7 @@ test('static wallpaper editor previews the home and shared background uses the s
   assert.match(navigation, /viewDidLayoutSubviews[\s\S]*?\[self customGlassLayoutWallpaperImage\][\s\S]*?\[self customGlassUpdateWallpaperScrimIfNeeded\]/);
   for (const locale of ['en', 'zh-CN', 'zh-Hans', 'zh-Hant']) {
     const strings = read(`Application/Dopamine/${locale}.lproj/Localizable.strings`);
-    for (const key of ['Title', 'Subtitle', 'Instructions', 'Reset', 'Replace', 'Apply', 'SaveFailed'])
+    for (const key of ['Title', 'Instructions', 'Reset', 'Replace', 'Done', 'Cancel', 'ShowInLibrary', 'More', 'LocateFailed', 'SaveFailed'])
       assert.match(strings, new RegExp(`"WallpaperCrop_${key}"\\s*=`));
   }
 });
@@ -372,7 +378,13 @@ test('theme background row edits an existing photo and replaces the separate cro
   assert.doesNotMatch(components, /wallpaperCropRow/);
   const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
   assert.match(editor, /WallpaperCrop_Replace/);
-  assert.match(editor, /dismissViewControllerAnimated:YES completion:replaceWallpaper/);
+  const replace = section(editor, '- (void)replaceCurrentWallpaper', '- (void)cancel');
+  assert.match(replace, /self\.replaceWallpaper\(\)/);
+  assert.doesNotMatch(replace, /dismissViewController/);
+  assert.match(editor, /symbol:@"photo\.on\.rectangle\.angled"/);
+  assert.match(editor, /symbol:@"ellipsis"/);
+  assert.match(editor, /completion\(@\[show, reset\]\)/);
+  assert.match(editor, /UIButtonConfigurationCornerStyleCapsule/);
 });
 
 test('new static wallpapers are previewed after picker dismissal and committed only on confirmation', () => {
@@ -380,19 +392,52 @@ test('new static wallpapers are previewed after picker dismissal and committed o
   assert.match(picker, /dismissViewControllerAnimated:YES completion:\^\{\s*\[weakSelf importWallpaperPickerResult:result\]/);
   const load = section(picker, 'void (^importStaticImage)', '// Detect Live Photo');
   assert.match(load, /dispatch_async\(dispatch_get_main_queue\(\)/);
-  assert.match(load, /if \(request\.cancelled \|\| !settings\.view\.window \|\| settings\.presentedViewController/);
+  assert.match(load, /request\.cancelled \|\| !settings \|\| !DORHSupporterIsVerified/);
+  assert.match(load, /editor \? !editor\.viewIfLoaded\.window/);
+  assert.match(load, /acceptPhoto:photo assetIdentifier:result\.assetIdentifier request:request/);
   assert.match(load, /editor\.crop = \(DOCustomGlassWallpaperCrop\)\{1, 0, 0\}/);
   assert.match(load, /editor\.importRequest = request/);
   assert.match(load, /\[settings presentWallpaperEditor:editor\]/);
   assert.doesNotMatch(load, /SaveNewPhoto|StageImage|MediaStoreCommit|WriteCrop/);
   const editor = section(components, '@implementation DOCustomGlassWallpaperEditor', '@interface DOCustomGlassThemeSettingsViewController');
-  assert.match(editor, /self\.importRequest\s*\? .*WallpaperCrop_Apply/);
+  assert.match(editor, /WallpaperCrop_Done/);
   assert.match(section(editor, '- (void)cancel', '- (void)saveCrop'), /\[self\.importRequest cancel\]/);
   assert.match(section(editor, '- (void)saveCrop', '- (void)finishSavingCrop'),
-    /DORHSupporterIsVerified\(\) && DOCustomGlassWallpaperSaveNewPhoto\(photo, crop, request\)/);
+    /DORHSupporterIsVerified\(\) &&\s*DOCustomGlassWallpaperSaveNewPhotoWithAsset\(photo, crop, request, identifier\)/);
   const save = section(wallpaperCrop, 'static inline BOOL DOCustomGlassWallpaperSaveNewPhoto', 'static inline BOOL DOCustomGlassWallpaperWriteCrop');
   assert.match(save, /DOCustomGlassMediaStoreWallpaperFilenameKey: filename,[\s\S]*DOCustomGlassMediaStoreWallpaperVideoFilenameKey: NSNull.null,[\s\S]*DOCustomGlassWallpaperCropKey: DOCustomGlassWallpaperCropEntry\(filename, crop\)/);
   assert.match(save, /if \(!DOCustomGlassMediaStoreCommit\(changes, request\)\) \{\s*DOCustomGlassMediaStoreRemoveFile\(filename\)/);
+});
+
+test('wallpaper preview reuses the home without starting app lifecycle work', () => {
+  const load = section(main, '- (void)viewDidLoad', '- (void)applyCustomGlassHomeAppearance');
+  assert.ok(load.indexOf('if (self.wallpaperPreviewOnly)') < load.indexOf('setAlternateIconName:'));
+  assert.match(load, /wallpaperPreviewOnly[\s\S]*removeActionForIdentifier:@"jailbreak"[\s\S]*return;/);
+  const setup = section(main, '- (void)setupCustomGlassHome', '- (NSString *)jailbreakButtonTitle');
+  assert.match(setup, /if \(!self\.wallpaperPreviewOnly\) \[\[NSNotificationCenter defaultCenter\] addObserver/);
+  assert.match(setup, /if \(self\.wallpaperPreviewOnly\) return;\s*dispatch_after/);
+  for (const method of ['viewWillAppear', 'viewDidAppear', 'viewWillDisappear'])
+    assert.match(main, new RegExp(`- \\(void\\)${method}:\\(BOOL\\)animated\\s*\\{\\s*\\[super ${method}:animated\\];\\s*if \\(self\\.wallpaperPreviewOnly\\) return;`));
+});
+
+test('photo navigation uses the iOS 16 wallpaper route and an atomic original-asset association', () => {
+  assert.match(photoNavigation, /photos:\/\/contentmode\?id=photos&assetuuid=%@&oneUp=1/);
+  assert.match(photoNavigation, /openSensitiveURL:withOptions:error:/);
+  assert.match(photoNavigation, /FBSOpenApplicationOptionKeyUnlockDevice/);
+  assert.match(photoNavigation, /FBSOpenApplicationOptionKeyPromptUnlockDevice/);
+  assert.match(photoNavigation, /respondsToSelector:open/);
+  assert.match(photoNavigation, /PHAuthorizationStatusAuthorized[\s\S]*fetchAssetsWithLocalIdentifiers/);
+  assert.doesNotMatch(photoNavigation, /requestAuthorization|openURL:|photos-redirect|requestImage/);
+  assert.match(components, /initWithPhotoLibrary:PHPhotoLibrary\.sharedPhotoLibrary/);
+  assert.match(components, /editor\.assetIdentifier = result\.assetIdentifier/);
+  assert.match(components, /editor\.assetIdentifier = DOCustomGlassWallpaperReadPhotoAsset\(editor\.filename\)/);
+  assert.match(wallpaperCrop, /DOCustomGlassWallpaperPhotoAssetKey:[\s\S]*@\{@"filename": filename, @"assetIdentifier": assetIdentifier\}/);
+  const readAsset = section(wallpaperCrop, 'static inline NSString *DOCustomGlassWallpaperReadPhotoAsset', 'static inline NSDictionary *DOCustomGlassWallpaperCropEntry');
+  assert.match(readAsset, /DOCustomGlassWallpaperStaticFilename\(\)/);
+  assert.match(readAsset, /\[filename isEqual:entry\[@"filename"\]\]/);
+  const replace = section(components, '- (void)acceptPhoto:', '- (CGSize)homeViewportSize');
+  assert.match(replace, /\[self\.importRequest cancel\]/);
+  assert.doesNotMatch(replace, /WriteCrop|MediaStoreCommit|SaveNewPhoto/);
 });
 
 test('native wallpaper geometry clamps edges and keeps the pinch focus across zoom', {
@@ -435,6 +480,102 @@ int main(void) {
     return 0;
 }`);
     execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-I', path.join(root, ui), file, '-lm', '-o', binary]);
+    execFileSync(binary);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('native Foundation exercises photo routing without launching Photos or requesting access', {
+  skip: process.platform !== 'darwin' ? 'Requires macOS Foundation; private launch and PhotoKit are test doubles.' : false,
+}, () => {
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-photo-routing-'));
+  try {
+    const uuid = section(wallpaperCrop, 'static inline NSString *DOCustomGlassWallpaperPhotoUUID', 'static inline NSString *DOCustomGlassWallpaperStaticFilename');
+    const routing = photoNavigation.replace('#pragma once', '').replace('#import <Photos/Photos.h>', '')
+      .replace('#import "DOCustomGlassWallpaperCrop.h"', uuid)
+      .replace(/\bdlopen\(/g, 'TestDlopen(').replace(/\bdlsym\(/g, 'TestDlsym(');
+    const source = `#import <Foundation/Foundation.h>
+#include <string.h>
+typedef NS_ENUM(NSInteger, PHAuthorizationStatus) { PHAuthorizationStatusDenied, PHAuthorizationStatusLimited, PHAuthorizationStatusAuthorized };
+typedef NS_ENUM(NSInteger, PHAccessLevel) { PHAccessLevelReadWrite };
+static PHAuthorizationStatus status;
+static BOOL originalExists = YES, symbolsAvailable = YES, selectorAvailable = YES, launchResult = YES;
+static NSInteger launchCount, fetchCount;
+static NSURL *openedURL;
+static NSDictionary *openedOptions;
+@interface PHPhotoLibrary : NSObject
++ (PHAuthorizationStatus)authorizationStatusForAccessLevel:(PHAccessLevel)level;
+@end
+@implementation PHPhotoLibrary
++ (PHAuthorizationStatus)authorizationStatusForAccessLevel:(PHAccessLevel)level { return status; }
+@end
+@interface PHAsset : NSObject
++ (NSArray *)fetchAssetsWithLocalIdentifiers:(NSArray *)identifiers options:(id)options;
+@end
+@implementation PHAsset
++ (NSArray *)fetchAssetsWithLocalIdentifiers:(NSArray *)identifiers options:(id)options {
+    fetchCount++; return originalExists ? @[@1] : @[];
+}
+@end
+@interface LSApplicationWorkspace : NSObject
++ (id)defaultWorkspace;
+- (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error;
+@end
+@implementation LSApplicationWorkspace
++ (id)defaultWorkspace { static id shared; if (!shared) shared = [self new]; return shared; }
+- (BOOL)respondsToSelector:(SEL)selector {
+    if (selector == @selector(openSensitiveURL:withOptions:error:)) return selectorAvailable;
+    return [super respondsToSelector:selector];
+}
+- (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error {
+    launchCount++; openedURL = url; openedOptions = options; return launchResult;
+}
+@end
+static void *TestDlopen(const char *path, int mode) { return (void *)1; }
+static void *TestDlsym(void *handle, const char *name) {
+    static NSString * __unsafe_unretained unlock = @"unlock";
+    static NSString * __unsafe_unretained prompt = @"prompt";
+    if (!symbolsAvailable) return NULL;
+    if (!strcmp(name, "FBSOpenApplicationOptionKeyUnlockDevice")) return &unlock;
+    if (!strcmp(name, "FBSOpenApplicationOptionKeyPromptUnlockDevice")) return &prompt;
+    return NULL;
+}
+${routing}
+#define CHECK(value) do { if (!(value)) { fprintf(stderr, "check failed at line %d\\n", __LINE__); return 1; } } while (0)
+int main(void) { @autoreleasepool {
+    NSString *identifier = @"01234567-89AB-CDEF-0123-456789ABCDEF/L0/001";
+    status = PHAuthorizationStatusDenied;
+    CHECK(!DOCustomGlassPhotoOpenOriginal(nil));
+    CHECK(!DOCustomGlassPhotoOpenOriginal(@"invalid?assetuuid=other"));
+    CHECK(launchCount == 0 && fetchCount == 0);
+    CHECK(DOCustomGlassPhotoOpenOriginal(identifier));
+    CHECK([openedURL.absoluteString isEqual:@"photos://contentmode?id=photos&assetuuid=01234567-89AB-CDEF-0123-456789ABCDEF&oneUp=1"]);
+    CHECK([openedOptions isEqual:@{@"unlock": @YES, @"prompt": @YES}]);
+    CHECK(launchCount == 1 && fetchCount == 0);
+    status = PHAuthorizationStatusAuthorized; originalExists = NO;
+    CHECK(!DOCustomGlassPhotoCanLocate(identifier));
+    CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
+    CHECK(launchCount == 1);
+    status = PHAuthorizationStatusLimited;
+    CHECK(DOCustomGlassPhotoCanLocate(identifier));
+    symbolsAvailable = NO;
+    CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
+    CHECK(launchCount == 1);
+    symbolsAvailable = YES; selectorAvailable = NO;
+    CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
+    CHECK(launchCount == 1);
+    selectorAvailable = YES; launchResult = NO;
+    CHECK(!DOCustomGlassPhotoOpenOriginal(identifier));
+    CHECK(launchCount == 2);
+    return 0;
+} }
+`;
+    const file = path.join(directory, 'routing.m'), binary = path.join(directory, 'routing');
+    fs.writeFileSync(file, source);
+    execFileSync('xcrun', ['clang', '-fobjc-arc', '-fblocks', '-framework', 'Foundation', file, '-o', binary]);
     execFileSync(binary);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -522,7 +663,10 @@ test('media imports cancel prior requests and never publish stale completions af
   for (const [source, property] of [[main, 'customGlassAvatarImport'], [components, 'wallpaperImport']]) {
     const picker = section(source, '- (void)picker:', source === main ?
       '- (void)presentCustomGlassUsernameEditor' : '- (void)showThemePlaceholderForTitle:');
-    assert.match(picker, new RegExp(`@synchronized\\(NSUserDefaults\\.class\\) \\{\\s*\\[self\\.${property} cancel\\]`));
+    if (source === main)
+      assert.match(picker, new RegExp(`@synchronized\\(NSUserDefaults\\.class\\) \\{\\s*\\[self\\.${property} cancel\\]`));
+    else
+      assert.match(picker, /if \(self\.wallpaperImport != targetEditor\.importRequest\) \[self\.wallpaperImport cancel\]/);
     assert.match(picker, /request\.cancelled/);
     assert.match(source, new RegExp(`\\[_${property} cancel\\]`));
   }
@@ -693,12 +837,18 @@ int main(int argc, char **argv) { @autoreleasepool {
   CHECK(!DOCustomGlassMediaStoreSaveWallpaperVideo(movie, image(@"late"), cancelled, NULL));
   CHECK(!DOCustomGlassWallpaperSaveNewPhoto(image(@"late"), ((DOCustomGlassWallpaperCrop){2, 0.5, 0}), cancelled));
   CHECK([files() isEqual:before]);
+  NSString *assetID = @"01234567-89AB-CDEF-0123-456789ABCDEF/L0/001";
+  CHECK([DOCustomGlassWallpaperPhotoUUID(assetID) isEqual:@"01234567-89AB-CDEF-0123-456789ABCDEF"]);
+  CHECK(!DOCustomGlassWallpaperPhotoUUID(nil));
+  CHECK(!DOCustomGlassWallpaperPhotoUUID(@"not-a-uuid/L0/001"));
+  CHECK(!DOCustomGlassWallpaperPhotoUUID((id)@7));
+  CHECK(!DOCustomGlassWallpaperReadPhotoAsset(poster));
 
   // A is staged, B finishes first, then A's provider finally returns.
   NSProgress *a = request();
   NSString *late = DOCustomGlassMediaStoreStageImage(image(@"A"), @"wallpaper", NULL);
   @synchronized(TestDefaults.class) { [a cancel]; }
-  CHECK(DOCustomGlassWallpaperSaveNewPhoto(image(@"B"), ((DOCustomGlassWallpaperCrop){1.5, -0.5, 0.25}), request()));
+  CHECK(DOCustomGlassWallpaperSaveNewPhotoWithAsset(image(@"B"), ((DOCustomGlassWallpaperCrop){1.5, -0.5, 0.25}), request(), assetID));
   NSString *winner = [defaults stringForKey:DOCustomGlassMediaStoreWallpaperFilenameKey];
   CHECK(!DOCustomGlassMediaStoreCommit(@{DOCustomGlassMediaStoreWallpaperFilenameKey:late}, a));
   DOCustomGlassMediaStoreRemoveFile(late);
@@ -711,14 +861,19 @@ int main(int argc, char **argv) { @autoreleasepool {
   CHECK([external[DOCustomGlassMediaStoreWallpaperFilenameKey] isEqual:winner]);
   CHECK([external[DOCustomGlassWallpaperCropKey][@"filename"] isEqual:winner]);
   CHECK([external[DOCustomGlassWallpaperCropKey][@"zoom"] doubleValue] == 1.5);
+  CHECK([DOCustomGlassWallpaperReadPhotoAsset(winner) isEqual:assetID]);
+  CHECK(!DOCustomGlassWallpaperReadPhotoAsset(poster));
+  CHECK([external[DOCustomGlassWallpaperPhotoAssetKey][@"filename"] isEqual:winner]);
   CHECK(DOCustomGlassWallpaperWriteCrop(winner, ((DOCustomGlassWallpaperCrop){2, 0.5, -0.25})));
   DOCustomGlassWallpaperCrop selected = DOCustomGlassWallpaperReadCrop(winner);
   CHECK(selected.zoom == 2 && selected.x == 0.5 && selected.y == -0.25);
+  CHECK([DOCustomGlassWallpaperReadPhotoAsset(winner) isEqual:assetID]);
   CHECK(DOCustomGlassWallpaperReadCrop(poster).zoom == 1);
   CHECK(!DOCustomGlassWallpaperWriteCrop(poster, ((DOCustomGlassWallpaperCrop){3, 0, 0})));
   DOCustomGlassThemeSyncDirectory = [testRoot stringByAppendingPathComponent:@"blocked"];
   NSSet *beforeReplacement = files();
   CHECK(!DOCustomGlassWallpaperSaveNewPhoto(image(@"replacement"), ((DOCustomGlassWallpaperCrop){3, 0, 0}), request()));
+  CHECK([DOCustomGlassWallpaperReadPhotoAsset(winner) isEqual:assetID]);
   CHECK([files() isEqual:beforeReplacement]);
   CHECK([DOCustomGlassWallpaperStaticFilename() isEqual:winner]);
   CHECK(!DOCustomGlassWallpaperWriteCrop(winner, ((DOCustomGlassWallpaperCrop){3, 0, 0})));
