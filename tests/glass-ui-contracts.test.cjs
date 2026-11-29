@@ -495,6 +495,7 @@ test('native Foundation exercises photo routing without launching Photos or requ
   try {
     const uuid = section(wallpaperCrop, 'static inline NSString *DOCustomGlassWallpaperPhotoUUID', 'static inline NSString *DOCustomGlassWallpaperStaticFilename');
     const routing = photoNavigation.replace('#pragma once', '').replace('#import <Photos/Photos.h>', '')
+      .replaceAll('LSApplicationWorkspace', 'TestPhotoApplicationWorkspace')
       .replace('#import "DOCustomGlassWallpaperCrop.h"', uuid)
       .replace(/\bdlopen\(/g, 'TestDlopen(').replace(/\bdlsym\(/g, 'TestDlsym(');
     const source = `#import <Foundation/Foundation.h>
@@ -520,11 +521,11 @@ static NSDictionary *openedOptions;
     fetchCount++; return originalExists ? @[@1] : @[];
 }
 @end
-@interface LSApplicationWorkspace : NSObject
+@interface TestPhotoApplicationWorkspace : NSObject
 + (id)defaultWorkspace;
 - (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error;
 @end
-@implementation LSApplicationWorkspace
+@implementation TestPhotoApplicationWorkspace
 + (id)defaultWorkspace { static id shared; if (!shared) shared = [self new]; return shared; }
 - (BOOL)respondsToSelector:(SEL)selector {
     if (selector == @selector(openSensitiveURL:withOptions:error:)) return selectorAvailable;
