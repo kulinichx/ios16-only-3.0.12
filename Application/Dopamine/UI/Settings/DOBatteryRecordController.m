@@ -45,9 +45,11 @@
 - (NSString *)prepareConfiguration:(NSMutableDictionary *)configuration
 {
     if (self.pendingCommand) return DOLocalizedString(@"BatteryRecord_CommandPending");
-    self.runtimeStatus = [self loadRuntimeStatus];
-    if ([self.runtimeStatus[@"Revision"] isEqual:self.savedConfiguration[@"Revision"]] &&
-        [self.runtimeStatus[@"Active"][@"Source"] isEqual:@"scheduled"])
+    // Validation must not replace the table's snapshot before refreshStatus
+    // can update its sections, including when validation or saving fails.
+    NSDictionary *runtimeStatus = [self loadRuntimeStatus];
+    if ([runtimeStatus[@"Revision"] isEqual:self.savedConfiguration[@"Revision"]] &&
+        [runtimeStatus[@"Active"][@"Source"] isEqual:@"scheduled"])
         return DOLocalizedString(@"BatteryRecord_StopBeforeEdit");
     NSDate *start = rcLowPowerDateForMinute(self.lastStartMinute, NSDate.date, rcLowPowerLocalCalendar(), YES);
     if (!start) return DOLocalizedString(@"LowPowerSchedule_RuntimeFailed");

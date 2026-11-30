@@ -30,7 +30,12 @@
     self.lowConfig = configuration;
     return YES;
 }
-- (BOOL)saveBatteryRecordConfiguration:(NSDictionary *)configuration error:(NSError **)error { self.batteryConfig = configuration; return YES; }
+- (BOOL)saveBatteryRecordConfiguration:(NSDictionary *)configuration error:(NSError **)error
+{
+    if (self.rejectSave) return NO;
+    self.batteryConfig = configuration;
+    return YES;
+}
 - (NSString *)sendBatteryRecordCommand:(NSString *)command error:(NSError **)error { return NSUUID.UUID.UUIDString; }
 @end
 
@@ -186,6 +191,25 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     recordEnv.batteryState = nil;
     [battery refreshStatus];
     CHECK([battery.tableView numberOfRowsInSection:2] == 1);
+    // A save preflight may see a newer file before its notification arrives.
+    // Failed saves must leave the displayed snapshot consistent with UIKit.
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date, @"History": @[record, record, record]};
+    [battery refreshStatus];
+    NSDictionary *displayedStatus = battery.runtimeStatus;
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date, @"History": @[record, record, record, record]};
+    recordEnv.rejectSave = YES;
+    battery.repeatSwitch.on = YES;
+    CHECK(![battery applySettings]);
+    recordEnv.rejectSave = NO;
+    CHECK(battery.runtimeStatus == displayedStatus && !battery.hasChanges);
+    [battery.tableView beginUpdates];
+    [battery.tableView endUpdates];
+    [battery refreshStatus];
+    CHECK([battery.tableView numberOfRowsInSection:2] == 4);
+    recordEnv.batteryState = nil;
+    [battery refreshStatus];
     [container selectPage:0];
     [container finishPageTransition];
     CHECK(!low.hasChanges && low.lastStartMinute == 60);
@@ -216,7 +240,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     CHECK(battery.timePickerExpanded && battery.timePicker.superview != nil);
     [battery tableView:battery.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
     CHECK(!battery.timePickerExpanded && !battery.hasChanges);
-    CHECK([battery.statusText isEqual:[NSString stringWithFormat:DOLocalizedString(@"BatteryRecord_PlannedAt"), DOScheduleDateText(battery.savedConfiguration[@"FirstStart"])]]);
+    CHECK(([battery.statusText isEqual:[NSString stringWithFormat:DOLocalizedString(@"BatteryRecord_PlannedAt"), DOScheduleDateText(battery.savedConfiguration[@"FirstStart"])]]));
     CHECK(![battery.statusText containsString:@"Unavailable"]);
     CHECK([DOEnvironmentManager.sharedManager.lowConfig[@"StartMinute"] integerValue] == 60);
     CHECK(![battery.savedConfiguration[@"Revision"] isEqual:low.savedConfiguration[@"Revision"]]);
@@ -240,7 +264,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     DOScheduleModeControl *mode = container.modeControl;
     for (NSUInteger i = 0; i < 8; i++) [container selectPage:i % 2];
     [container finishPageTransition];
-    CHECK(container.modeControl == mode && container.children.count == 2);
+    CHECK(container.modeControl == mode && container.childViewControllers.count == 2);
     CHECK(container.contentView.userInteractionEnabled);
     CHECK(container.selectedPage.view.maskView == nil && container.pageAnimator == nil);
     CHECK(low.view.hidden != battery.view.hidden);
