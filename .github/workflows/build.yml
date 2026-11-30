@@ -17,6 +17,10 @@ on:
         description: Run the UIKit schedule refresh regression before delivery
         type: boolean
         default: false
+      ui_only:
+        description: Recheck UIKit after fixture changes without rebuilding the unchanged package
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,7 +69,7 @@ jobs:
       - run: node --test tests/ios16-contracts.test.cjs tests/zqbb-baseline.test.cjs tests/upstream-ios16-backports.test.cjs tests/zqbb-killall-backport.test.cjs tests/glass-ui-contracts.test.cjs tests/preferences-ui-simulator.test.cjs tests/lowpower-schedule-contracts.test.cjs tests/battery-record.test.cjs tests/supporter-license-contracts.test.cjs tests/supporter-binding.test.cjs tests/supporter-issuer-integration.test.cjs tests/supporter-key-review.test.cjs
 
   build:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.ui_only
     # Use the previously successful Intel image; ARM64 capacity prevented run #120 from starting.
     runs-on: macos-26-intel
     steps:

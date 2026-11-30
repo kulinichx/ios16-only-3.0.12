@@ -9,7 +9,7 @@
 static BOOL DORHSupporterRenderIsVerified(void) { return YES; }
 /* PRODUCTION_MATERIAL */
 
-#define CHECK(condition) do { if (!(condition)) @throw [NSException exceptionWithName:@"LayoutFailure" reason:@#condition userInfo:nil]; } while (0)
+#define CHECK(condition) do { if (!(condition)) @throw [NSException exceptionWithName:@"LayoutFailure" reason:[NSString stringWithFormat:@"line %d: %s", __LINE__, #condition] userInfo:nil]; } while (0)
 
 @interface CountingTable : UITableView
 @property(nonatomic) NSUInteger frameChanges;

@@ -114,6 +114,13 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     DOPowerScheduleController *container = [DOPowerScheduleController new];
     [nav pushViewController:container animated:NO];
     [nav.view layoutIfNeeded];
+    // The fixture adds a navigation controller during a scene callback. Finish
+    // its initial appearance before exercising visible-page transitions.
+    if (!container.pageVisible) {
+        [container beginAppearanceTransition:YES animated:NO];
+        [container endAppearanceTransition];
+    }
+    CHECK(container.pageVisible);
     DOLowPowerScheduleController *low = container.pages[0];
     CHECK(container.pagePan.delegate == container && container.pagePan.view == container.contentView);
     ScheduleTestPan *swipe = [[ScheduleTestPan alloc] initWithTarget:nil action:NULL];
