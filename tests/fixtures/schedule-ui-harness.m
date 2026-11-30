@@ -103,6 +103,16 @@ static void CheckScheduleBackdrops(DOLowPowerScheduleController *page)
     CHECK(page.tableView.backgroundView.subviews.count == page.sectionGlassViews.count);
 }
 
+static void SettleScheduleLayout(DOLowPowerScheduleController *page)
+{
+    [page.view layoutIfNeeded];
+    [CATransaction flush];
+    // UITableView removes old section views after committing its transaction,
+    // even when the reload itself is wrapped in performWithoutAnimation.
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [page.view layoutIfNeeded];
+}
+
 static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
 {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
@@ -283,6 +293,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     DOEnvironmentManager.sharedManager.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
         @"Updated": NSDate.date, @"History": history};
     [battery refreshStatus];
+    SettleScheduleLayout(battery);
     NSUInteger cases = 0;
     for (NSValue *size in @[[NSValue valueWithCGSize:CGSizeMake(320, 568)],
         [NSValue valueWithCGSize:CGSizeMake(393, 852)], [NSValue valueWithCGSize:CGSizeMake(834, 1194)]]) {
@@ -294,7 +305,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
             DOLowPowerScheduleController *page = container.selectedPage;
             [page.view layoutIfNeeded];
             [page.tableView reloadData];
-            [page.tableView layoutIfNeeded];
+            SettleScheduleLayout(page);
             CheckScheduleBackdrops(page);
             CHECK(page.sectionGlassViews.count >= 2);
             for (NSInteger section = 0; section < page.tableView.numberOfSections; section++) {
@@ -309,7 +320,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
                 // materialize. Resolve its current rect after each layout.
                 for (NSUInteger pass = 0; pass < 3; pass++) {
                     [page.tableView scrollRectToVisible:[page.tableView rectForFooterInSection:section] animated:NO];
-                    [page.tableView layoutIfNeeded];
+                    SettleScheduleLayout(page);
                 }
                 CheckScheduleBackdrops(page);
                 footer = [page.tableView rectForFooterInSection:section];
@@ -327,6 +338,7 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
                 CHECK(CGRectGetMinY(textFrame) >= CGRectGetMinY(footer) + 15);
                 CHECK(CGRectGetMaxY(textFrame) <= CGRectGetMaxY(footer) - 19);
                 [page refreshStatus];
+                SettleScheduleLayout(page);
                 NSMutableArray<UILabel *> *after = [NSMutableArray new];
                 ScheduleLabels(page.tableView, [page footerTextForSection:section], after);
                 CHECK(after.count == 1 && after.firstObject == label);
