@@ -69,12 +69,10 @@
         profileViews = [home glassReturnProfileViews];
     }
     NSMutableArray<NSValue *> *panelTransforms = [NSMutableArray arrayWithCapacity:panels.count];
-    NSMutableArray<NSValue *> *profileTransforms = [NSMutableArray arrayWithCapacity:profileViews.count];
     NSMutableArray<NSNumber *> *profileAlphas = [NSMutableArray arrayWithCapacity:profileViews.count];
     void (^restoreProfile)(void) = ^{
         [profileViews enumerateObjectsUsingBlock:^(UIView *view, NSUInteger index, BOOL *stop) {
             view.alpha = profileAlphas[index].doubleValue;
-            view.transform = profileTransforms[index].CGAffineTransformValue;
         }];
     };
     [UIView performWithoutAnimation:^{
@@ -85,13 +83,11 @@
         for (UIView *panel in panels) {
             CGAffineTransform resting = panel.transform;
             [panelTransforms addObject:[NSValue valueWithCGAffineTransform:resting]];
-            panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, 4.0), 0.98, 0.98);
+            panel.transform = CGAffineTransformScale(resting, 0.98, 0.98);
         }
         for (UIView *view in profileViews) {
             [profileAlphas addObject:@(view.alpha)];
-            [profileTransforms addObject:[NSValue valueWithCGAffineTransform:view.transform]];
             view.alpha = 0.0;
-            view.transform = CGAffineTransformTranslate(view.transform, 0.0, 2.0);
         }
     }];
     void (^crossfade)(void) = ^{
@@ -130,14 +126,14 @@
                 toView.transform = toTransform;
             }];
         } else {
-            // The profile comes in together shortly after the title, with no scale or overshoot.
+            // The profile fades in shortly after the title without moving.
             [UIView addKeyframeWithRelativeStartTime:0.08 relativeDuration:0.45 animations:restoreProfile];
-            // Keep the home root still; nearby panels reach their peaks at slightly different times.
+            // Keep the home root still; each panel springs in place around its own center.
             [panels enumerateObjectsUsingBlock:^(UIView *panel, NSUInteger index, BOOL *stop) {
                 double start = index * MIN(0.04, 0.20 / MAX(1.0, (double)panels.count - 1.0));
                 CGAffineTransform resting = panelTransforms[index].CGAffineTransformValue;
                 [UIView addKeyframeWithRelativeStartTime:start relativeDuration:0.49 animations:^{
-                    panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, -0.75), 1.008, 1.008);
+                    panel.transform = CGAffineTransformScale(resting, 1.008, 1.008);
                 }];
                 [UIView addKeyframeWithRelativeStartTime:start + 0.49 relativeDuration:0.30 animations:^{
                     panel.transform = resting;
