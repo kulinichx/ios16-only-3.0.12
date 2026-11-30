@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface DOModalTransitionScale : NSObject <UIViewControllerAnimatedTransitioning>
 
 - (id)initForwards:(BOOL)forwards;
+- (id)initForwards:(BOOL)forwards glassSpring:(BOOL)glassSpring;
 
 @end
 

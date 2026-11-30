@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { run } = require('./helpers/preferences-ui-simulator.cjs');
+const { run, harnessSource } = require('./helpers/preferences-ui-simulator.cjs');
 
 // Exercise the runner's control flow on every platform. This does not replace UIKit.
 function fixture(t, { launchError, diagnosticError, plistError, failedReport = false, outputUnavailable = false,
@@ -73,6 +73,17 @@ function fixture(t, { launchError, diagnosticError, plistError, failedReport = f
   };
   return { output, execute, calls, logger, messages };
 }
+
+test('generated UIKit harness includes the production tab spring declarations before their uses', () => {
+  const source = harnessSource();
+  for (const [name, selector] of [['DOScheduleSwitchSpringDuration', 'initWithDuration:'],
+    ['DOScheduleSwitchDampingRatio', 'dampingRatio:'], ['DOSchedulePageSlideDampingRatio', 'dampingRatio:']]) {
+    const declarations = [...source.matchAll(new RegExp(`^static const \\w+ ${name} = [^;]+;`, 'gm'))];
+    assert.equal(declarations.length, 1, `${name} must be declared exactly once`);
+    const firstUse = source.indexOf(selector + name);
+    assert.ok(firstUse > declarations[0].index, `${name} must be defined before the animator uses it`);
+  }
+});
 
 test('cold CoreSimulator discovery retries its timeout once and then runs the real report checks', async t => {
   const error = Object.assign(new Error('discovery timed out'), { killed: true, signal: 'SIGTERM', code: null });

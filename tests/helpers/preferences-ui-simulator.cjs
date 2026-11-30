@@ -42,7 +42,9 @@ function harnessSource() {
     SCHEDULE_HEADERS: stripLocalImports(read(ui + 'Settings/DOLowPowerScheduleController.h')) + '\n' + stripLocalImports(read(ui + 'Settings/DOBatteryRecordController.h')) + '\n' + stripLocalImports(read(ui + 'Settings/DOPowerScheduleController.h')) + '\n' + read(ui + 'Settings/DOScheduleTimePicker.h'),
     SCHEDULE_STRINGS: [...read('Application/Dopamine/zh-CN.lproj/Localizable.strings').matchAll(/^"([^"\n]+)"\s*=\s*("(?:\\.|[^"\\])*");/gm)]
       .map(match => `@"${match[1]}": @${match[2]}`).join(',\n'),
-    SCHEDULE_CONTROLLERS: 'static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTheme.DidChange";\n' + lowPower.slice(lowPower.indexOf('@interface DOScheduleModeControl :')) + '\n' + stripLocalImports(read(ui + 'Settings/DOBatteryRecordController.m')),
+    // Keep the production declarations, but skip the glass interface already supplied by MATERIAL_HEADER.
+    SCHEDULE_CONTROLLERS: section(lowPower, 'static NSString * const DOScheduleThemeDidChangeNotification', '// Shared renderer implemented') +
+      lowPower.slice(lowPower.indexOf('@interface DOScheduleModeControl :')) + '\n' + stripLocalImports(read(ui + 'Settings/DOBatteryRecordController.m')),
   };
   return read('tests/fixtures/preferences-ui-harness.m')
     .replace('/* HOME_FOCUS_FIXTURE */', read('tests/fixtures/home-focus-harness.m'))

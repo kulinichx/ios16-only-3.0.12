@@ -14,6 +14,7 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
 // Match the glass home's damping, with a shorter spring for in-page switching.
 static const NSTimeInterval DOScheduleSwitchSpringDuration = 0.50;
 static const CGFloat DOScheduleSwitchDampingRatio = 0.80;
+static const CGFloat DOSchedulePageSlideDampingRatio = 0.74;
 
 // Shared renderer implemented by the existing RC9 main page.
 @interface DOCustomLiquidGlassView : UIView
@@ -250,6 +251,14 @@ static const CGFloat DOScheduleSwitchDampingRatio = 0.80;
     return self.modeControl.selectedIndex + (advances ? 1 : -1);
 }
 
+- (CGFloat)pageEntryOffsetFromIndex:(NSUInteger)previousIndex toIndex:(NSInteger)nextIndex
+{
+    BOOL rightToLeft = self.contentView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    BOOL entersFromRight = (nextIndex > (NSInteger)previousIndex) != rightToLeft;
+    CGFloat distance = MIN(56.0, MAX(28.0, CGRectGetWidth(self.contentView.bounds) * 0.11));
+    return entersFromRight ? distance : -distance;
+}
+
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture
 {
     if (gesture != self.pagePan) return YES;
@@ -282,7 +291,8 @@ static const CGFloat DOScheduleSwitchDampingRatio = 0.80;
     self.transitionToPage = nil;
     previous.view.hidden = YES;
     previous.view.alpha = 1;
-    next.view.maskView = nil;
+    previous.view.transform = CGAffineTransformIdentity;
+    next.view.alpha = 1;
     next.view.transform = CGAffineTransformIdentity;
     if (self.transitionHasAppearance) {
         self.transitionHasAppearance = NO;
@@ -313,29 +323,23 @@ static const CGFloat DOScheduleSwitchDampingRatio = 0.80;
     next.view.hidden = NO;
     if (!animated) { [self finishPageTransition]; return; }
     self.contentView.userInteractionEnabled = NO;
-    // Spring in from the top without resizing rows or moving the persistent header.
-    UIView *mask = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(next.view.bounds), 0)];
-    mask.backgroundColor = UIColor.blackColor;
-    next.view.maskView = mask;
-    next.view.transform = CGAffineTransformMakeTranslation(0, -18);
+    // Slide only the content; the persistent header and row layout stay in place.
+    NSUInteger previousIndex = [self.pages indexOfObjectIdenticalTo:previous];
+    CGFloat offset = [self pageEntryOffsetFromIndex:previousIndex toIndex:index];
+    [self.contentView bringSubviewToFront:next.view];
+    next.view.alpha = 0;
+    next.view.transform = CGAffineTransformMakeTranslation(offset, 0);
     __weak typeof(self) weakSelf = self;
-    UIViewPropertyAnimator *fade = [[UIViewPropertyAnimator alloc] initWithDuration:0.10 curve:UIViewAnimationCurveEaseOut
-        animations:^{ previous.view.alpha = 0; }];
-    self.pageAnimator = fade;
-    [fade addCompletion:^(__unused UIViewAnimatingPosition position) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || self.transitionToPage != next) return;
-        previous.view.hidden = YES;
-        UIViewPropertyAnimator *reveal = [[UIViewPropertyAnimator alloc] initWithDuration:DOScheduleSwitchSpringDuration
-            dampingRatio:DOScheduleSwitchDampingRatio animations:^{
-            mask.frame = next.view.bounds;
-            next.view.transform = CGAffineTransformIdentity;
-        }];
-        self.pageAnimator = reveal;
-        [reveal addCompletion:^(__unused UIViewAnimatingPosition end) { [weakSelf finishPageTransition]; }];
-        [reveal startAnimation];
+    UIViewPropertyAnimator *slide = [[UIViewPropertyAnimator alloc] initWithDuration:DOScheduleSwitchSpringDuration
+        dampingRatio:DOSchedulePageSlideDampingRatio animations:^{
+        previous.view.alpha = 0;
+        previous.view.transform = CGAffineTransformMakeTranslation(-offset * 0.5, 0);
+        next.view.alpha = 1;
+        next.view.transform = CGAffineTransformIdentity;
     }];
-    [fade startAnimation];
+    self.pageAnimator = slide;
+    [slide addCompletion:^(__unused UIViewAnimatingPosition position) { [weakSelf finishPageTransition]; }];
+    [slide startAnimation];
     [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
 }
 - (void)viewWillAppear:(BOOL)animated

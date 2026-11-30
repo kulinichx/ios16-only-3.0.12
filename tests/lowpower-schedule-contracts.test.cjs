@@ -210,21 +210,27 @@ test('horizontal swipes share the selected tab and give edge back priority', () 
   assert.match(body(controller, '- (void)pagePanned:'), /\[self selectPage:\[self pageIndexForHorizontalMovement:offset\.x\]\]/);
 });
 
-test('power tabs use the glass spring for both the selection capsule and the page reveal', () => {
+test('power tabs spring horizontally with the capsule and restore both pages when interrupted', () => {
   const source = controller.replace(/\r\n/g, '\n');
   const indicator = body(source, '- (void)selectIndex:(NSInteger)index animated:(BOOL)animated\n');
   const select = body(source, '- (void)selectPage:(NSInteger)index');
+  const offset = body(source, '- (CGFloat)pageEntryOffsetFromIndex:');
   const finish = body(source, '- (void)finishPageTransition\n');
-  const spring = /initWithDuration:DOScheduleSwitchSpringDuration\s+dampingRatio:DOScheduleSwitchDampingRatio/;
-  assert.match(source, /DOScheduleSwitchDampingRatio = 0\.80;/);
-  assert.match(indicator, spring);
+  assert.match(indicator, /initWithDuration:DOScheduleSwitchSpringDuration\s+dampingRatio:DOScheduleSwitchDampingRatio/);
+  assert.match(body(source, '- (void)modeChanged:'), /\[self selectPage:sender\.selectedIndex\]/);
+  assert.match(offset, /self\.contentView\.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft/);
+  assert.match(offset, /\(nextIndex > \(NSInteger\)previousIndex\) != rightToLeft/);
+  assert.match(offset, /return entersFromRight \? distance : -distance;/);
   assert.match(select, /UIAccessibilityIsReduceMotionEnabled\(\)/);
   assert.match(select, /if \(!animated\) \{ \[self finishPageTransition\]; return; \}/);
-  assert.match(select, /UIViewPropertyAnimator \*reveal = \[\[UIViewPropertyAnimator alloc\]/);
-  assert.match(select, spring);
-  assert.match(select, /CGAffineTransformMakeTranslation\(0, -18\)[\s\S]*?mask\.frame = next\.view\.bounds;\s*next\.view\.transform = CGAffineTransformIdentity;/);
+  assert.match(select, /\[self pageEntryOffsetFromIndex:previousIndex toIndex:index\]/);
+  assert.match(select, /initWithDuration:DOScheduleSwitchSpringDuration\s+dampingRatio:DOSchedulePageSlideDampingRatio/);
+  assert.match(select, /next\.view\.transform = CGAffineTransformMakeTranslation\(offset, 0\);/);
+  assert.match(select, /previous\.view\.transform = CGAffineTransformMakeTranslation\(-offset \* 0\.5, 0\);/);
+  assert.doesNotMatch(select, /maskView|CGAffineTransformMakeScale/);
   assert.match(finish, /\[animator stopAnimation:YES\]/);
-  assert.match(finish, /next\.view\.maskView = nil;\s*next\.view\.transform = CGAffineTransformIdentity;/);
+  assert.match(finish, /previous\.view\.alpha = 1;\s*previous\.view\.transform = CGAffineTransformIdentity;/);
+  assert.match(finish, /next\.view\.alpha = 1;\s*next\.view\.transform = CGAffineTransformIdentity;/);
   assert.match(finish, /\[self\.modeControl finishSelection\]/);
 });
 

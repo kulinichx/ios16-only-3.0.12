@@ -11,6 +11,7 @@
 #import "DOGlobalAppearance.h"
 #import "DOThemeManager.h"
 #import "DOCustomGlassMediaStore.h"
+#import "DOCustomGlassView.h"
 #import "DOCustomGlassWallpaperCrop.h"
 #import "DOSettingsController.h"
 #import "Settings/DOLowPowerScheduleController.h"
@@ -1155,8 +1156,16 @@ CGFloat DOCustomGlassWallpaperEffectiveLuminance(UIImage *image, UIImageView *im
                         fromViewController:(UIViewController *)fromVC
                           toViewController:(UIViewController *)toVC {
 
-    if (fromVC.class == DOMainViewController.class || toVC.class == DOMainViewController.class)
-        return [[DOModalTransitionScale alloc] initForwards: operation == UINavigationControllerOperationPush];
+    BOOL forwards = operation == UINavigationControllerOperationPush;
+    if (fromVC.class == DOMainViewController.class || toVC.class == DOMainViewController.class) {
+        UIViewController *home = forwards ? fromVC : toVC;
+        UIViewController *page = forwards ? toVC : fromVC;
+        BOOL glassSpring = home.class == DOMainViewController.class &&
+            ([page isKindOfClass:DOSettingsController.class] ||
+             [page isKindOfClass:DOCreditsViewController.class] ||
+             [page isKindOfClass:DOCustomGlassThemeSettingsViewController.class]);
+        return [[DOModalTransitionScale alloc] initForwards:forwards glassSpring:glassSpring];
+    }
     return [[DOModalTransitionPush alloc] initForwards: operation == UINavigationControllerOperationPush];
 }
 

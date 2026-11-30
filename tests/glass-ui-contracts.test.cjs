@@ -54,6 +54,30 @@ test('glass home springs into place once without changing the reduced-motion or 
   assert.match(finish, /customGlassAvatarHiddenOffset[\s\S]*?CGAffineTransformIdentity;\s*view\.alpha = self\.homeEntranceAlphas\[i\]\.doubleValue/);
 });
 
+test('only home-to-settings, about and theme navigation get the soft spring in both directions', () => {
+  const route = section(navigation, 'animationControllerForOperation:', '- (void)navigationController:');
+  assert.match(route, /home = forwards \? fromVC : toVC;/);
+  assert.match(route, /page = forwards \? toVC : fromVC;/);
+  assert.match(route, /glassSpring = home\.class == DOMainViewController\.class &&/);
+  assert.deepEqual([...route.matchAll(/\[page isKindOfClass:(\w+)\.class\]/g)].map(m => m[1]),
+    ['DOSettingsController', 'DOCreditsViewController', 'DOCustomGlassThemeSettingsViewController']);
+  assert.match(route, /DOModalTransitionScale alloc\] initForwards:forwards glassSpring:glassSpring/);
+  assert.match(route, /DOModalTransitionPush alloc\] initForwards:/);
+
+  const source = read(ui + 'Transition/DOModalTransitionScale.m');
+  const spring = section(source, '- (void)animateGlassSpring:', '- (void)animateTransition:');
+  const layout = spring.indexOf('[toView layoutIfNeeded]');
+  const initialTransform = spring.indexOf('toView.transform = CGAffineTransformScale');
+  assert.ok(layout >= 0 && layout < initialTransform);
+  assert.match(spring, /if \(!reduceMotion\) toView\.transform = CGAffineTransformScale/);
+  assert.match(spring, /if \(reduceMotion\) \{\s*\[UIView animateWithDuration:duration animations:animations completion:completion\];/);
+  assert.match(spring, /usingSpringWithDamping:0\.77 initialSpringVelocity:0\.0/);
+  assert.match(spring, /fromView\.alpha = fromAlpha;\s*fromView\.transform = fromTransform;/);
+  assert.match(spring, /toView\.alpha = cancelled \? toAlpha : 1\.0;\s*toView\.transform = toTransform;/);
+  assert.match(spring, /\[transitionContext completeTransition:!cancelled\]/);
+  assert.match(source, /if \(self\.glassSpring\) \{\s*\[self animateGlassSpring:transitionContext\];\s*return;/);
+});
+
 test('homepage action wiring preserves the baseline except for the removed A8-only notice', () => {
   // The iOS 16 projection removes only the A8 CPU lookup and notice append.
   assert.equal(
@@ -1647,7 +1671,7 @@ test('ported Objective-C files have balanced delimiters and no duplicate method 
     'Settings/DOLowPowerScheduleController.h', 'Settings/DOLowPowerScheduleController.m',
     'Settings/DOBatteryRecordController.h', 'Settings/DOBatteryRecordController.m',
     'Settings/DOPowerScheduleController.h', 'Settings/DOScheduleTimePicker.h',
-    'Transition/DOModalTransitionPush.m',
+    'Transition/DOModalTransitionPush.m', 'Transition/DOModalTransitionScale.m',
     'Settings/PSLists/DOPSListController.h', 'Settings/PSLists/DOPSListController.m',
     'Settings/Specifiers/DOHeaderCell.h', 'Settings/Specifiers/DOHeaderCell.m',
     'Settings/Specifiers/DOCreditsCell.h', 'Settings/Specifiers/DOCreditsCell.m',

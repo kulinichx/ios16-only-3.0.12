@@ -161,8 +161,14 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     [container pagePanned:swipe];
     [container finishPageTransition];
     CHECK(container.selectedPage == low && container.modeControl.selectedIndex == 0);
+    container.contentView.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    CGFloat forwardOffset = [container pageEntryOffsetFromIndex:0 toIndex:1];
+    CHECK(forwardOffset > 0 && forwardOffset < CGRectGetWidth(container.contentView.bounds));
+    CHECK([container pageEntryOffsetFromIndex:1 toIndex:0] == -forwardOffset);
     container.contentView.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
     CHECK([container pageIndexForHorizontalMovement:75] == 1);
+    CHECK([container pageEntryOffsetFromIndex:0 toIndex:1] == -forwardOffset);
+    CHECK([container pageEntryOffsetFromIndex:1 toIndex:0] == forwardOffset);
     container.contentView.semanticContentAttribute = UISemanticContentAttributeUnspecified;
     // Keep the first enable outside its window regardless of the test clock.
     NSDateComponents *nowComponents = [rcLowPowerLocalCalendar() components:NSCalendarUnitHour | NSCalendarUnitMinute fromDate:NSDate.date];
@@ -296,6 +302,8 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     CHECK(container.contentView.userInteractionEnabled);
     CHECK(container.selectedPage.view.maskView == nil && container.pageAnimator == nil);
     CHECK(low.view.hidden != battery.view.hidden);
+    CHECK(low.view.alpha == 1 && battery.view.alpha == 1);
+    CHECK(CGAffineTransformIsIdentity(low.view.transform) && CGAffineTransformIsIdentity(battery.view.transform));
     CHECK(low.hasChanges == NO && battery.hasChanges == NO);
     // The transition cases above exercise real animation. Geometry assertions
     // below inspect settled table state rather than intermediate cell moves.
