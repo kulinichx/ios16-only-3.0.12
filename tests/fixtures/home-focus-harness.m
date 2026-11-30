@@ -244,7 +244,12 @@ static NSUInteger CheckHomeFocus(UIViewController *host)
                 NSArray<UIView *> *entranceViews = home.homeEntranceViews;
                 if (cases == 0) {
                     // Let one entrance really finish; other sizes interrupt halfway.
-                    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.85]];
+                    // The harness runs inside a scene callback. Commit the layer
+                    // transaction, then wait for completion under cold CI load.
+                    [CATransaction flush];
+                    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+                    while (home.homeEntrancePrepared && deadline.timeIntervalSinceNow > 0)
+                        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
                 } else {
                     [entrance pauseAnimation];
                     entrance.fractionComplete = 0.45;
