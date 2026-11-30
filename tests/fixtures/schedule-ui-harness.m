@@ -109,7 +109,7 @@ static void SettleScheduleLayout(DOLowPowerScheduleController *page)
     [CATransaction flush];
     // UITableView removes old section views after committing its transaction,
     // even when the reload itself is wrapped in performWithoutAnimation.
-    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.35]];
     [page.view layoutIfNeeded];
 }
 
@@ -286,6 +286,10 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     CHECK(container.selectedPage.view.maskView == nil && container.pageAnimator == nil);
     CHECK(low.view.hidden != battery.view.hidden);
     CHECK(low.hasChanges == NO && battery.hasChanges == NO);
+    // The transition cases above exercise real animation. Geometry assertions
+    // below inspect settled table state rather than intermediate cell moves.
+    BOOL animationsWereEnabled = UIView.areAnimationsEnabled;
+    [UIView setAnimationsEnabled:NO];
     NSMutableArray *history = [NSMutableArray new];
     for (NSUInteger index = 0; index < 60; index++)
         [history addObject:@{@"Recorded": [NSDate dateWithTimeIntervalSinceNow:-(double)index * 3600],
@@ -328,10 +332,13 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
                 ScheduleLabels(page.tableView, [page footerTextForSection:section], labels);
                 if (labels.count != 1) {
                     Snapshot(container, @"schedule-footer-failure.png", documents);
+                    NSMutableArray *locations = [NSMutableArray new];
+                    for (UILabel *label in labels) [locations addObject:[NSString stringWithFormat:@"%@ in %@",
+                        NSStringFromCGRect([label convertRect:label.bounds toView:page.tableView]), NSStringFromClass(label.superview.class)]];
                     @throw [NSException exceptionWithName:@"LayoutFailure" reason:[NSString stringWithFormat:
-                        @"page %ld, section %ld, size %@: %lu footer labels, footer %@, offset %@",
+                        @"page %ld, section %ld, size %@: %lu footer labels, footer %@, offset %@, locations %@",
                         (long)pageIndex, (long)section, NSStringFromCGSize(size.CGSizeValue),
-                        (unsigned long)labels.count, NSStringFromCGRect(footer), NSStringFromCGPoint(page.tableView.contentOffset)] userInfo:nil];
+                        (unsigned long)labels.count, NSStringFromCGRect(footer), NSStringFromCGPoint(page.tableView.contentOffset), locations] userInfo:nil];
                 }
                 UILabel *label = labels.firstObject;
                 CGRect textFrame = [label convertRect:label.bounds toView:page.tableView];
@@ -430,5 +437,6 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
         releasedBattery = temporary.pages[1];
     }
     CHECK(!releasedContainer && !releasedLow && !releasedBattery);
+    [UIView setAnimationsEnabled:animationsWereEnabled];
     return cases;
 }
