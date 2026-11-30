@@ -200,8 +200,8 @@ static BOOL DOHomeEntranceConsumed = NO;
 @property(nonatomic, strong) UIView *homeEntranceHeader;
 // 1: visible, 2: hidden. Legacy automatic mode (0) now stays visible.
 @property(nonatomic) NSInteger homeAvatarVisibilityMode;
-@property(nonatomic, strong) UIView *homeEntranceLeftColumn;
-@property(nonatomic, strong) UIView *homeEntranceRightColumn;
+@property(nonatomic, strong) UIStackView *homeEntranceLeftColumn;
+@property(nonatomic, strong) UIStackView *homeEntranceRightColumn;
 @property(nonatomic, strong) NSArray<UIView *> *homeEntranceViews;
 @property(nonatomic, strong) NSArray<NSNumber *> *homeEntranceAlphas;
 @property(nonatomic, strong) UIViewPropertyAnimator *homeEntranceAnimator;
@@ -1703,6 +1703,33 @@ static BOOL DOHomeEntranceConsumed = NO;
         [self finishHomeEntrance];
         [self stopHomeThermalUpdates];
     }
+}
+
+- (NSArray<UIView *> *)glassReturnPanels
+{
+    if (self.wallpaperPreviewOnly) return @[];
+    NSMutableArray<UIView *> *panels = [NSMutableArray array];
+    if (self.homeEntranceHeader && !self.homeEntranceHeader.hidden) [panels addObject:self.homeEntranceHeader];
+    NSArray<UIView *> *left = self.homeEntranceLeftColumn.arrangedSubviews;
+    NSArray<UIView *> *right = self.homeEntranceRightColumn.arrangedSubviews;
+    // Read across each row so the cards settle one by one, not as two columns.
+    for (NSUInteger i = 0; i < MAX(left.count, right.count); i++) {
+        if (i < left.count && !left[i].hidden) [panels addObject:left[i]];
+        if (i < right.count && !right[i].hidden) [panels addObject:right[i]];
+    }
+    if (self.jailbreakBtn.superview && !self.jailbreakBtn.hidden) [panels addObject:self.jailbreakBtn];
+    return panels;
+}
+
+- (NSArray<UIView *> *)glassReturnProfileViews
+{
+    if (self.wallpaperPreviewOnly) return @[];
+    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithCapacity:2];
+    if (self.customGlassProfileView.superview && !self.customGlassProfileView.hidden)
+        [views addObject:self.customGlassProfileView];
+    if (!self.customGlassAvatarHidden && self.customGlassAvatarContainerView.superview && !self.customGlassAvatarContainerView.hidden)
+        [views addObject:self.customGlassAvatarContainerView];
+    return views;
 }
 
 // Prepare before the first rendered frame, then wait for an active, visible scene.

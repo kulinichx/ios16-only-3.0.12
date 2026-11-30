@@ -21,6 +21,11 @@ NS_ASSUME_NONNULL_BEGIN
 // Shares the real home layout without starting observers, timers or update checks.
 - (instancetype)initForWallpaperPreview;
 
+// Visible panels in return-animation order, excluding the avatar and profile.
+- (NSArray<UIView *> *)glassReturnPanels;
+// The profile text and, only when visible, the avatar; these never spring.
+- (NSArray<UIView *> *)glassReturnProfileViews;
+
 @end
 
 NS_ASSUME_NONNULL_END

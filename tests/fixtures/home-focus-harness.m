@@ -54,6 +54,7 @@
 @property(nonatomic, strong) UIView *customGlassAvatarMaterialView;
 @property(nonatomic, strong) NSTimer *homeThermalRevealTimer;
 @property(nonatomic) BOOL informationVisible;
+@property(nonatomic) BOOL wallpaperPreviewOnly;
 @property(nonatomic) BOOL observingHomeThermalState;
 @property(nonatomic) BOOL homeThermalRevealActive;
 @property(nonatomic) NSUInteger homeThermalRevealGeneration;
@@ -130,8 +131,8 @@ static NSUInteger CheckHomeFocus(UIViewController *host)
         home.jailbreakBtn = [UIView new];
         home.updateButton = [UIView new];
         home.homeEntranceHeader = [[UIView alloc] initWithFrame:CGRectMake(40, 8, 240, 40)];
-        home.homeEntranceLeftColumn = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 120, 100)];
-        home.homeEntranceRightColumn = [[UIView alloc] initWithFrame:CGRectMake(140, 0, 120, 100)];
+        home.homeEntranceLeftColumn = [[UIStackView alloc] initWithFrame:CGRectMake(0, 0, 120, 100)];
+        home.homeEntranceRightColumn = [[UIStackView alloc] initWithFrame:CGRectMake(140, 0, 120, 100)];
         [home.view addSubview:home.homeEntranceHeader];
         [home.customGlassActionGrid addSubview:home.homeEntranceLeftColumn];
         [home.customGlassActionGrid addSubview:home.homeEntranceRightColumn];
@@ -154,6 +155,25 @@ static NSUInteger CheckHomeFocus(UIViewController *host)
             view.translatesAutoresizingMaskIntoConstraints = NO;
             [home.view addSubview:view];
         }
+        UIView *settingsCard = [UIView new], *aboutCard = [UIView new];
+        UIView *themeCard = [UIView new], *restartCard = [UIView new];
+        [home.homeEntranceLeftColumn addArrangedSubview:settingsCard];
+        [home.homeEntranceLeftColumn addArrangedSubview:aboutCard];
+        [home.homeEntranceRightColumn addArrangedSubview:themeCard];
+        [home.homeEntranceRightColumn addArrangedSubview:restartCard];
+        NSArray *visiblePanels = @[home.homeEntranceHeader, settingsCard, themeCard, aboutCard, restartCard, home.jailbreakBtn];
+        CHECK([[home glassReturnPanels] isEqualToArray:visiblePanels]);
+        themeCard.hidden = YES;
+        CHECK([home glassReturnPanels].count == visiblePanels.count - 1 && ![[home glassReturnPanels] containsObject:themeCard]);
+        themeCard.hidden = NO;
+        NSArray *visibleProfile = @[home.customGlassProfileView, home.customGlassAvatarContainerView];
+        CHECK([[home glassReturnProfileViews] isEqualToArray:visibleProfile]);
+        home.customGlassAvatarHidden = YES;
+        CHECK([[home glassReturnProfileViews] isEqualToArray:@[home.customGlassProfileView]]);
+        home.customGlassAvatarHidden = NO;
+        home.wallpaperPreviewOnly = YES;
+        CHECK([home glassReturnPanels].count == 0 && [home glassReturnProfileViews].count == 0);
+        home.wallpaperPreviewOnly = NO;
         for (UIView *view in @[home.customGlassUsernameLabel, home.customGlassSystemLabel, home.customGlassMottoLabel])
             [home.customGlassProfileView addSubview:view];
         for (UIView *view in @[home.customGlassAvatarPhotoView, home.customGlassAvatarFallbackIconView,

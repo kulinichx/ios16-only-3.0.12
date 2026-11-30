@@ -69,13 +69,39 @@ test('only home-to-settings, about and theme navigation get the soft spring in b
   const layout = spring.indexOf('[toView layoutIfNeeded]');
   const initialTransform = spring.indexOf('toView.transform = CGAffineTransformScale');
   assert.ok(layout >= 0 && layout < initialTransform);
-  assert.match(spring, /if \(!reduceMotion\) toView\.transform = CGAffineTransformScale/);
-  assert.match(spring, /if \(reduceMotion\) \{\s*\[UIView animateWithDuration:duration animations:animations completion:completion\];/);
-  assert.match(spring, /usingSpringWithDamping:0\.77 initialSpringVelocity:0\.0/);
+  assert.match(spring, /if \(!reduceMotion && self\.forwards\) \{\s*toView\.transform = CGAffineTransformScale/);
+  assert.match(spring, /if \(reduceMotion\) \{\s*\[UIView animateWithDuration:duration animations:crossfade completion:completion\];\s*return;/);
+  assert.match(spring, /if \(self\.forwards\) \{[\s\S]*?CGAffineTransformScale\(toTransform, 1\.018, 1\.018\);[\s\S]*?toView\.transform = toTransform;/);
+  assert.match(spring, /if \(!reduceMotion && !self\.forwards[^\n]*\) \{\s*DOMainViewController \*home = \(DOMainViewController \*\)destination;\s*panels = \[home glassReturnPanels\];\s*profileViews = \[home glassReturnProfileViews\];/);
+  assert.match(spring, /view\.alpha = 0\.0;\s*view\.transform = CGAffineTransformTranslate\(view\.transform, 0\.0, 4\.0\);/);
+  assert.match(spring, /view\.alpha = profileAlphas\[index\]\.doubleValue;\s*view\.transform = profileTransforms\[index\]\.CGAffineTransformValue;/);
+  assert.match(spring, /RelativeStartTime:0\.07 relativeDuration:0\.38 animations:restoreProfile/);
+  assert.match(spring, /restoreProfile\(\);\s*\}\];\s*\[transitionContext completeTransition:!cancelled\]/);
+  const bounce = section(spring, '// Keep the home root still', '} completion:completion];');
+  assert.doesNotMatch(bounce, /toView\.transform|fromView\.transform/);
+  assert.match(bounce, /start = index \* MIN/);
+  assert.match(bounce, /CGAffineTransformScale\(CGAffineTransformTranslate\(resting, 0\.0, -1\.5\), 1\.015, 1\.015\)/);
+  assert.match(bounce, /panel\.transform = resting;/);
+  assert.match(spring, /panel\.transform = panelTransforms\[index\]\.CGAffineTransformValue;/);
   assert.match(spring, /fromView\.alpha = fromAlpha;\s*fromView\.transform = fromTransform;/);
   assert.match(spring, /toView\.alpha = cancelled \? toAlpha : 1\.0;\s*toView\.transform = toTransform;/);
   assert.match(spring, /\[transitionContext completeTransition:!cancelled\]/);
   assert.match(source, /if \(self\.glassSpring\) \{\s*\[self animateGlassSpring:transitionContext\];\s*return;/);
+});
+
+test('home return bounce targets individual visible cards, not the avatar, profile or full page', () => {
+  const panels = section(main, '- (NSArray<UIView *> *)glassReturnPanels', '- (NSArray<UIView *> *)glassReturnProfileViews');
+  assert.match(panels, /if \(self\.wallpaperPreviewOnly\) return @\[\];/);
+  assert.match(panels, /\[panels addObject:self\.homeEntranceHeader\]/);
+  assert.match(panels, /left = self\.homeEntranceLeftColumn\.arrangedSubviews/);
+  assert.match(panels, /right = self\.homeEntranceRightColumn\.arrangedSubviews/);
+  assert.match(panels, /!left\[i\]\.hidden\) \[panels addObject:left\[i\]\];\s*if \(i < right\.count && !right\[i\]\.hidden\) \[panels addObject:right\[i\]\];/);
+  assert.match(panels, /\[panels addObject:self\.jailbreakBtn\]/);
+  assert.doesNotMatch(panels, /customGlassAvatar|customGlassProfileView|DOHomeEntranceConsumed/);
+  const profile = section(main, '- (NSArray<UIView *> *)glassReturnProfileViews', '// Prepare before the first rendered frame');
+  assert.match(profile, /if \(self\.wallpaperPreviewOnly\) return @\[\];/);
+  assert.match(profile, /\[views addObject:self\.customGlassProfileView\]/);
+  assert.match(profile, /if \(!self\.customGlassAvatarHidden &&[^\n]+\)\s*\[views addObject:self\.customGlassAvatarContainerView\]/);
 });
 
 test('homepage action wiring preserves the baseline except for the removed A8-only notice', () => {

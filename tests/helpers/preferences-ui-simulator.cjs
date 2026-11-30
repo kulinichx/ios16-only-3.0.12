@@ -35,7 +35,7 @@ function harnessSource() {
     CREDITS_LAYOUT: section(credits, '- (void)viewDidLayoutSubviews', '- (void)customGlassStyleContent:'),
     HOME_VIEWS: section(home, 'static NSString * const DOHomeAvatarVisibilityKey', '@interface DOMainViewController'),
     HOME_ENTRANCE_PROPERTIES: section(home, '@property(nonatomic, strong) UIView *homeEntranceHeader;', '@property(nonatomic) BOOL hideStatusBar;'),
-    HOME_ENTRANCE: section(home, '\n- (void)prepareHomeEntrance\n{', '// 显示主页时刷新信息及越狱按钮状态。'),
+    HOME_ENTRANCE: section(home, '\n- (NSArray<UIView *> *)glassReturnPanels\n{', '// 显示主页时刷新信息及越狱按钮状态。'),
     HOME_FOCUS: section(home, '- (CGFloat)customGlassAvatarHiddenOffset', '- (void)configureCustomGlassHeaderView:'),
     HOME_THERMAL: section(home, '\n- (void)displayHomeThermalState:(NSProcessInfoThermalState)state animate:(BOOL)animate\n{', '\n- (void)startHomeThermalUpdates\n{'),
     SCHEDULE_RUNTIME_HEADERS: stripLocalImports(read('BaseBin/roothidehooks/src/RCLowPowerSchedule.h')) + '\n' + stripLocalImports(read('BaseBin/roothidehooks/src/RCBatteryRecord.h')),
