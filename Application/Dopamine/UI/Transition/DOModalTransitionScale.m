@@ -31,7 +31,10 @@
 }
 
 - (NSTimeInterval)transitionDuration:(nullable id<UIViewControllerContextTransitioning>)transitionContext {
-    if (self.glassSpring) return UIAccessibilityIsReduceMotionEnabled() ? 0.20 : 0.90;
+    if (self.glassSpring) {
+        if (UIAccessibilityIsReduceMotionEnabled()) return 0.20;
+        return self.forwards ? 0.44 : 0.48;
+    }
     return 0.5;
 }
 
@@ -77,18 +80,18 @@
     [UIView performWithoutAnimation:^{
         toView.alpha = 0.0;
         if (!reduceMotion && self.forwards) {
-            toView.transform = CGAffineTransformScale(toTransform, 0.90, 0.90);
+            toView.transform = CGAffineTransformScale(toTransform, 0.96, 0.96);
         }
         for (UIView *panel in panels) {
             CGAffineTransform resting = panel.transform;
             [panelTransforms addObject:[NSValue valueWithCGAffineTransform:resting]];
-            panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, 8.0), 0.96, 0.96);
+            panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, 4.0), 0.98, 0.98);
         }
         for (UIView *view in profileViews) {
             [profileAlphas addObject:@(view.alpha)];
             [profileTransforms addObject:[NSValue valueWithCGAffineTransform:view.transform]];
             view.alpha = 0.0;
-            view.transform = CGAffineTransformTranslate(view.transform, 0.0, 4.0);
+            view.transform = CGAffineTransformTranslate(view.transform, 0.0, 2.0);
         }
     }];
     void (^crossfade)(void) = ^{
@@ -117,26 +120,26 @@
     }
 
     [UIView animateKeyframesWithDuration:duration delay:0.0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0.0 relativeDuration:0.42 animations:crossfade];
+        [UIView addKeyframeWithRelativeStartTime:0.0 relativeDuration:0.36 animations:crossfade];
         if (self.forwards) {
             // Explicitly cross the resting size before settling, rather than relying on spring overshoot.
-            [UIView addKeyframeWithRelativeStartTime:0.0 relativeDuration:0.64 animations:^{
-                toView.transform = CGAffineTransformScale(toTransform, 1.018, 1.018);
+            [UIView addKeyframeWithRelativeStartTime:0.0 relativeDuration:0.58 animations:^{
+                toView.transform = CGAffineTransformScale(toTransform, 1.01, 1.01);
             }];
-            [UIView addKeyframeWithRelativeStartTime:0.64 relativeDuration:0.36 animations:^{
+            [UIView addKeyframeWithRelativeStartTime:0.58 relativeDuration:0.42 animations:^{
                 toView.transform = toTransform;
             }];
         } else {
             // The profile comes in together shortly after the title, with no scale or overshoot.
-            [UIView addKeyframeWithRelativeStartTime:0.07 relativeDuration:0.38 animations:restoreProfile];
+            [UIView addKeyframeWithRelativeStartTime:0.08 relativeDuration:0.45 animations:restoreProfile];
             // Keep the home root still; nearby panels reach their peaks at slightly different times.
             [panels enumerateObjectsUsingBlock:^(UIView *panel, NSUInteger index, BOOL *stop) {
-                double start = index * MIN(0.055, 0.275 / MAX(1.0, (double)panels.count - 1.0));
+                double start = index * MIN(0.04, 0.20 / MAX(1.0, (double)panels.count - 1.0));
                 CGAffineTransform resting = panelTransforms[index].CGAffineTransformValue;
-                [UIView addKeyframeWithRelativeStartTime:start relativeDuration:0.44 animations:^{
-                    panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, -1.5), 1.015, 1.015);
+                [UIView addKeyframeWithRelativeStartTime:start relativeDuration:0.49 animations:^{
+                    panel.transform = CGAffineTransformScale(CGAffineTransformTranslate(resting, 0.0, -0.75), 1.008, 1.008);
                 }];
-                [UIView addKeyframeWithRelativeStartTime:start + 0.44 relativeDuration:0.27 animations:^{
+                [UIView addKeyframeWithRelativeStartTime:start + 0.49 relativeDuration:0.30 animations:^{
                     panel.transform = resting;
                 }];
             }];
