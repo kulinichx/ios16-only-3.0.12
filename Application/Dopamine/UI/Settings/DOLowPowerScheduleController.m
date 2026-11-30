@@ -376,7 +376,6 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
 @interface DOLowPowerScheduleController ()
 @property(nonatomic, strong) UILabel *feedbackLabel;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, DOCustomLiquidGlassView *> *sectionGlassViews;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, UIView *> *sectionFooterViews;
 @property(nonatomic, strong) UIImpactFeedbackGenerator *timeFeedback;
 @property(nonatomic, copy) NSArray<NSLayoutConstraint *> *timePickerCellConstraints;
 @property(nonatomic) int statusToken;
@@ -417,7 +416,6 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
     self.editingTime = 0;
     self.timePickerExpanded = NO;
     self.sectionGlassViews = [NSMutableDictionary new];
-    self.sectionFooterViews = [NSMutableDictionary new];
     self.title = self.scheduleTitle;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.backgroundColor = UIColor.clearColor;
@@ -925,10 +923,6 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
 
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section
 {
-    // UIKit can request a section's custom footer repeatedly while reloading
-    // and resolving estimated row heights. Keep one content view per section.
-    UIView *existing = self.sectionFooterViews[@(section)];
-    if (existing) return existing;
     UIView *footer = [UIView new];
     footer.backgroundColor = UIColor.clearColor;
     UILabel *label = [UILabel new];
@@ -945,7 +939,6 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
         [label.topAnchor constraintEqualToAnchor:footer.topAnchor constant:16],
         [label.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-20]
     ]];
-    self.sectionFooterViews[@(section)] = footer;
     return footer;
 }
 

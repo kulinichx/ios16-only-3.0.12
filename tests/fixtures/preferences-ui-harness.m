@@ -198,6 +198,15 @@ static void Snapshot(UIViewController *page, NSString *name, NSString *documents
 
 static NSDictionary *RunChecks(UIViewController *host, NSString *documents)
 {
+    // Run from a run-loop timer, not a main dispatch block: nested run loops
+    // cannot drain the main queue while its current block is still executing.
+    // Verify this prerequisite before interpreting any UIKit completion tests.
+    __block BOOL mainQueueResponsive = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ mainQueueResponsive = YES; });
+    NSDate *queueDeadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (!mainQueueResponsive && queueDeadline.timeIntervalSinceNow > 0)
+        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    CHECK(mainQueueResponsive);
     NSUInteger checks = 0, viewports = 0;
     NSArray<NSValue *> *sizes = @[
         [NSValue valueWithCGSize:CGSizeMake(744, 1133)], [NSValue valueWithCGSize:CGSizeMake(1133, 744)],
@@ -263,14 +272,14 @@ static NSDictionary *RunChecks(UIViewController *host, NSString *documents)
     UIViewController *host = [UIViewController new];
     self.window.rootViewController = host;
     [self.window makeKeyAndVisible];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    [NSTimer scheduledTimerWithTimeInterval:1 repeats:NO block:^(__unused NSTimer *timer) {
         NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
         NSDictionary *report;
         @try { report = RunChecks(host, documents); }
         @catch (NSException *exception) { report = @{@"status": @"failed", @"reason": exception.description}; }
         NSData *data = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:nil];
         [data writeToFile:[documents stringByAppendingPathComponent:@"report.json"] atomically:YES];
-    });
+    }];
 }
 @end
 @interface AppDelegate : UIResponder <UIApplicationDelegate>

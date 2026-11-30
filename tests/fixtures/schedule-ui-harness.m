@@ -319,8 +319,6 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
                 CHECK(CGRectGetMaxY([glass convertRect:glass.bounds toView:page.tableView]) <= CGRectGetMinY(footer) + 0.5);
                 CHECK([page tableView:page.tableView heightForFooterInSection:section] >= 36);
                 CHECK(![page respondsToSelector:@selector(tableView:titleForFooterInSection:)]);
-                UIView *footerView = [page tableView:page.tableView viewForFooterInSection:section];
-                CHECK(footerView == [page tableView:page.tableView viewForFooterInSection:section]);
                 // Inspect actual mounted labels; geometry alone missed the duplicate footer.
                 // Automatic row heights can move a far-away footer as rows
                 // materialize. Resolve its current rect after each layout.
