@@ -305,13 +305,23 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
                 CHECK([page tableView:page.tableView heightForFooterInSection:section] >= 36);
                 CHECK(![page respondsToSelector:@selector(tableView:titleForFooterInSection:)]);
                 // Inspect actual mounted labels; geometry alone missed the duplicate footer.
-                [page.tableView scrollRectToVisible:footer animated:NO];
-                [page.tableView layoutIfNeeded];
+                // Automatic row heights can move a far-away footer as rows
+                // materialize. Resolve its current rect after each layout.
+                for (NSUInteger pass = 0; pass < 3; pass++) {
+                    [page.tableView scrollRectToVisible:[page.tableView rectForFooterInSection:section] animated:NO];
+                    [page.tableView layoutIfNeeded];
+                }
                 CheckScheduleBackdrops(page);
                 footer = [page.tableView rectForFooterInSection:section];
                 NSMutableArray<UILabel *> *labels = [NSMutableArray new];
                 ScheduleLabels(page.tableView, [page footerTextForSection:section], labels);
-                CHECK(labels.count == 1);
+                if (labels.count != 1) {
+                    Snapshot(container, @"schedule-footer-failure.png", documents);
+                    @throw [NSException exceptionWithName:@"LayoutFailure" reason:[NSString stringWithFormat:
+                        @"page %ld, section %ld, size %@: %lu footer labels, footer %@, offset %@",
+                        (long)pageIndex, (long)section, NSStringFromCGSize(size.CGSizeValue),
+                        (unsigned long)labels.count, NSStringFromCGRect(footer), NSStringFromCGPoint(page.tableView.contentOffset)] userInfo:nil];
+                }
                 UILabel *label = labels.firstObject;
                 CGRect textFrame = [label convertRect:label.bounds toView:page.tableView];
                 CHECK(CGRectGetMinY(textFrame) >= CGRectGetMinY(footer) + 15);
