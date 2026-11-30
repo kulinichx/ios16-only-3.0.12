@@ -383,6 +383,7 @@ static NSUInteger CheckHomeFocus(UIViewController *host)
             CHECK(home.homeThermalAvatarOverlay.alpha == 0);
             [home setCustomGlassAvatarHidden:NO right:YES animated:NO];
             // Legacy automatic mode upgrades to visible; explicit hidden state survives a reload.
+            BOOL savedRight = [NSUserDefaults.standardUserDefaults boolForKey:DOHomeAvatarHiddenRightKey];
             [NSUserDefaults.standardUserDefaults setInteger:0 forKey:visibilityKey];
             [home restoreHomeAvatarVisibilityPreference];
             CHECK(!home.customGlassAvatarHidden && home.homeAvatarVisibilityMode == 1);
@@ -393,7 +394,9 @@ static NSUInteger CheckHomeFocus(UIViewController *host)
             [home prepareHomeEntrance];
             [home finishHomeEntrance];
             CHECK(home.customGlassAvatarHidden);
-            CHECK(CGRectGetMinX(HomeAvatarRect(home)) > size.CGSizeValue.width);
+            CHECK(home.customGlassAvatarHiddenRight == savedRight);
+            CHECK(savedRight ? CGRectGetMinX(HomeAvatarRect(home)) > size.CGSizeValue.width :
+                CGRectGetMaxX(HomeAvatarRect(home)) < 0);
             [home selectHomeAvatarVisibilityMode:1];
             [home finishCustomGlassAvatarAnimation];
             [home restoreHomeAvatarVisibilityPreference];
