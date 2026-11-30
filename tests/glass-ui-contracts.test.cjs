@@ -46,8 +46,8 @@ test('glass home springs into place once without changing the reduced-motion or 
     ['homeEntranceHeader', 'homeEntranceLeftColumn', 'homeEntranceRightColumn', 'jailbreakBtn']);
   assert.match(start, /scene\.activationState != UISceneActivationStateForegroundActive/);
   assert.match(start, motionDisabled);
-  assert.match(start, /UISpringTimingParameters alloc\]\s*initWithDampingRatio:0\.8 initialVelocity:CGVectorMake\(0\.0, 0\.0\)/);
-  assert.match(start, /initWithDuration:0\.80 timingParameters:timing/);
+  assert.match(start, /UISpringTimingParameters alloc\]\s*initWithDampingRatio:0\.77 initialVelocity:CGVectorMake\(0\.0, 0\.0\)/);
+  assert.match(start, /initWithDuration:1\.20 timingParameters:timing/);
   assert.match(start, /delayFactor:delays\[i\]\.doubleValue/);
   assert.match(start, /addCompletion:.*\[weakSelf finishHomeEntrance\]/);
   assert.match(finish, /\[animator stopAnimation:YES\]/);

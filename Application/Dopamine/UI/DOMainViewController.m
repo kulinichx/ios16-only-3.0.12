@@ -1745,13 +1745,13 @@ static BOOL DOHomeEntranceConsumed = NO;
         [self finishHomeEntrance];
         return;
     }
-    // Borrow the subtle overshoot of ios26-27-anims' home-gesture position spring.
-    // The timing here is for our own glass entrance, not the system icon transition.
+    // Give the ios26-27-anims-inspired spring time to decelerate and settle.
     UISpringTimingParameters *timing = [[UISpringTimingParameters alloc]
-        initWithDampingRatio:0.8 initialVelocity:CGVectorMake(0.0, 0.0)];
-    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.80 timingParameters:timing];
+        initWithDampingRatio:0.77 initialVelocity:CGVectorMake(0.0, 0.0)];
+    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:1.20 timingParameters:timing];
     self.homeEntranceAnimator = animator;
-    NSArray<NSNumber *> *delays = @[@0.0, @0.04, @0.10, @0.12, @0.18, @0.24];
+    // Keep roughly the same stagger in seconds despite the longer entrance.
+    NSArray<NSNumber *> *delays = @[@0.0, @0.027, @0.067, @0.08, @0.12, @0.16];
     for (NSUInteger i = 0; i < self.homeEntranceViews.count; i++) {
         UIView *view = self.homeEntranceViews[i];
         CGFloat alpha = self.homeEntranceAlphas[i].doubleValue;
