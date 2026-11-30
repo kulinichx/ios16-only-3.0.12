@@ -88,7 +88,13 @@ static void CheckScheduleBackdrops(DOLowPowerScheduleController *page)
         CHECK(fabs(CGRectGetWidth(actual) - CGRectGetWidth(expected)) < 0.5);
         CGRect header = [page.tableView rectForHeaderInSection:section];
         CGRect footer = [page.tableView rectForFooterInSection:section];
-        CHECK(CGRectGetMinY(actual) >= CGRectGetMaxY(header) - 0.5);
+        if (CGRectGetMinY(actual) < CGRectGetMaxY(header) - 0.5) {
+            @throw [NSException exceptionWithName:@"LayoutFailure" reason:[NSString stringWithFormat:
+                @"Header overlap: page %@ section %ld rows %ld; glass %@ first %@ last %@ header %@ footer %@; table %@ offset %@; stack %@",
+                NSStringFromClass(page.class), (long)section, (long)rows, NSStringFromCGRect(actual),
+                NSStringFromCGRect(first), NSStringFromCGRect(last), NSStringFromCGRect(header), NSStringFromCGRect(footer),
+                NSStringFromCGRect(page.tableView.bounds), NSStringFromCGPoint(page.tableView.contentOffset), NSThread.callStackSymbols] userInfo:nil];
+        }
         CHECK(CGRectGetMaxY(actual) <= CGRectGetMinY(footer) + 0.5);
     }
     for (UITableViewCell *cell in page.tableView.visibleCells) {

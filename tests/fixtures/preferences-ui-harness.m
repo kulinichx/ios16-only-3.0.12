@@ -255,7 +255,12 @@ static NSDictionary *RunChecks(UIViewController *host, NSString *documents)
         [page.view removeFromSuperview];
         [page removeFromParentViewController];
     }
-    NSUInteger scheduleUICases = CheckScheduleUI(host, documents);
+    NSUInteger scheduleUICases;
+    @try { scheduleUICases = CheckScheduleUI(host, documents); }
+    @catch (NSException *exception) {
+        Snapshot(host, @"schedule-failure.png", documents);
+        @throw;
+    }
     NSUInteger homeFocusCases = CheckHomeFocus(host);
     return @{@"status": @"passed", @"viewports": @(viewports), @"scrollChecks": @(checks), @"homeFocusCases": @(homeFocusCases), @"scheduleUICases": @(scheduleUICases),
         @"note": @"Real UIKit and production callbacks/material; synthetic Preferences parent. Not an iOS 16 device test."};
