@@ -150,6 +150,42 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
     [container finishPageTransition];
     DOBatteryRecordController *battery = (id)container.selectedPage;
     CHECK(battery != (id)low && !battery.enabledSwitch.on);
+    // A hidden recording page can acquire both active status and history
+    // before its next appearance. UIKit must see both sections change together.
+    DOEnvironmentManager *recordEnv = DOEnvironmentManager.sharedManager;
+    NSDictionary *record = @{@"Recorded": NSDate.date, @"Result": @"interrupted"};
+    NSDictionary *active = @{@"Source": @"scheduled", @"Start": @{@"Date": NSDate.date}};
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date, @"History": @[]};
+    [battery refreshStatus];
+    [battery.tableView layoutIfNeeded];
+    CHECK([battery.tableView numberOfRowsInSection:1] == 1);
+    CHECK([battery.tableView numberOfRowsInSection:2] == 1);
+    [container selectPage:0];
+    [container finishPageTransition];
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date, @"Active": active, @"History": @[record, record, record]};
+    [container selectPage:1];
+    [container finishPageTransition];
+    CHECK([battery.tableView numberOfRowsInSection:1] == 2);
+    CHECK([battery.tableView numberOfRowsInSection:2] == 3);
+    // Text-only status updates must also include a changed history row count.
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date,
+        @"Active": @{@"Source": @"scheduled", @"Start": @{@"Date": NSDate.distantPast}},
+        @"History": @[record, record, record, record]};
+    [battery refreshStatus];
+    CHECK([battery.tableView numberOfRowsInSection:1] == 2);
+    CHECK([battery.tableView numberOfRowsInSection:2] == 4);
+    // Ending a record changes status text/rows and history in one notification.
+    recordEnv.batteryState = @{@"Revision": battery.savedConfiguration[@"Revision"],
+        @"Updated": NSDate.date, @"History": @[record, record]};
+    [battery refreshStatus];
+    CHECK([battery.tableView numberOfRowsInSection:1] == 1);
+    CHECK([battery.tableView numberOfRowsInSection:2] == 2);
+    recordEnv.batteryState = nil;
+    [battery refreshStatus];
+    CHECK([battery.tableView numberOfRowsInSection:2] == 1);
     [container selectPage:0];
     [container finishPageTransition];
     CHECK(!low.hasChanges && low.lastStartMinute == 60);

@@ -798,24 +798,30 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
 - (void)refreshStatus
 {
     NSArray *previousHistory = self.runtimeStatus[@"History"] ?: @[];
+    // Read the displayed shape before replacing the data source's snapshot.
+    NSInteger previousStatusRows = self.tableView.numberOfSections > 1 ?
+        [self.tableView numberOfRowsInSection:1] : 0;
+    NSIndexPath *statusPath = [NSIndexPath indexPathForRow:0 inSection:1];
+    UITableViewCell *statusCell = [self.tableView cellForRowAtIndexPath:statusPath];
     self.runtimeStatus = [self loadRuntimeStatus];
     [self didRefreshStatus];
     // Preserve cells, footers, wheel and scroll position when only status changes.
-    NSIndexPath *statusPath = [NSIndexPath indexPathForRow:0 inSection:1];
-    UITableViewCell *statusCell = [self.tableView cellForRowAtIndexPath:statusPath];
     BOOL textChanged = statusCell && ![statusCell.textLabel.text isEqual:self.statusText];
-    BOOL rowsChanged = self.tableView.numberOfSections > 1 &&
-        [self.tableView numberOfRowsInSection:1] != [self tableView:self.tableView numberOfRowsInSection:1];
+    BOOL rowsChanged = previousStatusRows > 0 &&
+        previousStatusRows != [self tableView:self.tableView numberOfRowsInSection:1];
     BOOL historyChanged = ![previousHistory isEqual:self.runtimeStatus[@"History"] ?: @[]];
+    NSMutableIndexSet *sections = [NSMutableIndexSet new];
+    if (rowsChanged) [sections addIndex:1];
+    if (historyChanged && self.tableView.numberOfSections > 2) [sections addIndex:2];
     [UIView performWithoutAnimation:^{
-        if (rowsChanged) [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
-        else if (textChanged) {
-            [self configureStatusCell:statusCell];
+        // UIKit validates every section at endUpdates, so status and history
+        // must adopt the new snapshot in the same transaction.
+        if (textChanged && !rowsChanged) [self configureStatusCell:statusCell];
+        if (sections.count || textChanged) {
             [self.tableView beginUpdates];
+            if (sections.count) [self.tableView reloadSections:sections withRowAnimation:UITableViewRowAnimationNone];
             [self.tableView endUpdates];
         }
-        if (historyChanged && self.tableView.numberOfSections > 2)
-            [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:2] withRowAnimation:UITableViewRowAnimationNone];
         [self.tableView layoutIfNeeded];
         [self refreshScheduleGlassFrames];
     }];
