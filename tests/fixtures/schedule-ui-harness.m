@@ -86,9 +86,14 @@ static void CheckScheduleBackdrops(DOLowPowerScheduleController *page)
         CHECK(fabs(CGRectGetMaxY(actual) - CGRectGetMaxY(expected)) < 0.5);
         CHECK(fabs(CGRectGetMinX(actual) - CGRectGetMinX(expected)) < 0.5);
         CHECK(fabs(CGRectGetWidth(actual) - CGRectGetWidth(expected)) < 0.5);
-        CGRect header = [page.tableView rectForHeaderInSection:section];
+        // Offscreen header estimates can overlap estimated row positions while
+        // the inline picker changes height. Compare actual mounted headers;
+        // every section is explicitly scrolled into view below.
+        UITableViewHeaderFooterView *mountedHeader = [page.tableView headerViewForSection:section];
+        CGRect header = mountedHeader ? [mountedHeader convertRect:mountedHeader.bounds toView:page.tableView] : CGRectZero;
         CGRect footer = [page.tableView rectForFooterInSection:section];
-        if (CGRectGetMinY(actual) < CGRectGetMaxY(header) - 0.5) {
+        if (mountedHeader && CGRectIntersectsRect(header, page.tableView.bounds) &&
+            CGRectGetMinY(actual) < CGRectGetMaxY(header) - 0.5) {
             @throw [NSException exceptionWithName:@"LayoutFailure" reason:[NSString stringWithFormat:
                 @"Header overlap: page %@ section %ld rows %ld; glass %@ first %@ last %@ header %@ footer %@; table %@ offset %@; stack %@",
                 NSStringFromClass(page.class), (long)section, (long)rows, NSStringFromCGRect(actual),
@@ -319,6 +324,12 @@ static NSUInteger CheckScheduleUI(UIViewController *host, NSString *documents)
             CheckScheduleBackdrops(page);
             CHECK(page.sectionGlassViews.count >= 2);
             for (NSInteger section = 0; section < page.tableView.numberOfSections; section++) {
+                for (NSUInteger pass = 0; pass < 3; pass++) {
+                    [page.tableView scrollRectToVisible:[page.tableView rectForHeaderInSection:section] animated:NO];
+                    SettleScheduleLayout(page);
+                }
+                CHECK([page.tableView headerViewForSection:section] != nil);
+                CheckScheduleBackdrops(page);
                 DOCustomLiquidGlassView *glass = page.sectionGlassViews[@(section)];
                 CHECK(glass && !glass.hidden);
                 CGRect footer = [page.tableView rectForFooterInSection:section];
