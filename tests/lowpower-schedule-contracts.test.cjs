@@ -210,6 +210,24 @@ test('horizontal swipes share the selected tab and give edge back priority', () 
   assert.match(body(controller, '- (void)pagePanned:'), /\[self selectPage:\[self pageIndexForHorizontalMovement:offset\.x\]\]/);
 });
 
+test('power tabs use the glass spring for both the selection capsule and the page reveal', () => {
+  const source = controller.replace(/\r\n/g, '\n');
+  const indicator = body(source, '- (void)selectIndex:(NSInteger)index animated:(BOOL)animated\n');
+  const select = body(source, '- (void)selectPage:(NSInteger)index');
+  const finish = body(source, '- (void)finishPageTransition\n');
+  const spring = /initWithDuration:DOScheduleSwitchSpringDuration\s+dampingRatio:DOScheduleSwitchDampingRatio/;
+  assert.match(source, /DOScheduleSwitchDampingRatio = 0\.80;/);
+  assert.match(indicator, spring);
+  assert.match(select, /UIAccessibilityIsReduceMotionEnabled\(\)/);
+  assert.match(select, /if \(!animated\) \{ \[self finishPageTransition\]; return; \}/);
+  assert.match(select, /UIViewPropertyAnimator \*reveal = \[\[UIViewPropertyAnimator alloc\]/);
+  assert.match(select, spring);
+  assert.match(select, /CGAffineTransformMakeTranslation\(0, -18\)[\s\S]*?mask\.frame = next\.view\.bounds;\s*next\.view\.transform = CGAffineTransformIdentity;/);
+  assert.match(finish, /\[animator stopAnimation:YES\]/);
+  assert.match(finish, /next\.view\.maskView = nil;\s*next\.view\.transform = CGAffineTransformIdentity;/);
+  assert.match(finish, /\[self\.modeControl finishSelection\]/);
+});
+
 test('Traditional Chinese is packaged with the full string catalog and format placeholders', () => {
   const catalog = (locale) => parseOpenStep('{' + read(
     'Application/Dopamine/' + locale + '.lproj/Localizable.strings') + '\n}').value;

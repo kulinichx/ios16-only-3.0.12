@@ -11,6 +11,10 @@
 
 static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTheme.DidChange";
 
+// Match the glass home's damping, with a shorter spring for in-page switching.
+static const NSTimeInterval DOScheduleSwitchSpringDuration = 0.50;
+static const CGFloat DOScheduleSwitchDampingRatio = 0.80;
+
 // Shared renderer implemented by the existing RC9 main page.
 @interface DOCustomLiquidGlassView : UIView
 @property(nonatomic, assign) CGFloat materialScale;
@@ -101,7 +105,8 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
     CGRect target = [self selectionFrame];
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) { self.selectionView.frame = target; return; }
     __weak typeof(self) weakSelf = self;
-    self.selectionAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.5 dampingRatio:0.86
+    self.selectionAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:DOScheduleSwitchSpringDuration
+        dampingRatio:DOScheduleSwitchDampingRatio
         animations:^{ weakSelf.selectionView.frame = target; }];
     [self.selectionAnimator startAnimation];
 }
@@ -308,11 +313,11 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
     next.view.hidden = NO;
     if (!animated) { [self finishPageTransition]; return; }
     self.contentView.userInteractionEnabled = NO;
-    // Reveal from the top without resizing rows or moving the persistent header.
+    // Spring in from the top without resizing rows or moving the persistent header.
     UIView *mask = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(next.view.bounds), 0)];
     mask.backgroundColor = UIColor.blackColor;
     next.view.maskView = mask;
-    next.view.transform = CGAffineTransformMakeTranslation(0, -6);
+    next.view.transform = CGAffineTransformMakeTranslation(0, -18);
     __weak typeof(self) weakSelf = self;
     UIViewPropertyAnimator *fade = [[UIViewPropertyAnimator alloc] initWithDuration:0.10 curve:UIViewAnimationCurveEaseOut
         animations:^{ previous.view.alpha = 0; }];
@@ -321,7 +326,8 @@ static NSString * const DOScheduleThemeDidChangeNotification = @"DOCustomGlassTh
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || self.transitionToPage != next) return;
         previous.view.hidden = YES;
-        UIViewPropertyAnimator *reveal = [[UIViewPropertyAnimator alloc] initWithDuration:0.56 curve:UIViewAnimationCurveEaseOut animations:^{
+        UIViewPropertyAnimator *reveal = [[UIViewPropertyAnimator alloc] initWithDuration:DOScheduleSwitchSpringDuration
+            dampingRatio:DOScheduleSwitchDampingRatio animations:^{
             mask.frame = next.view.bounds;
             next.view.transform = CGAffineTransformIdentity;
         }];

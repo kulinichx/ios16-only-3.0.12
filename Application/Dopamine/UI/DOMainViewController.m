@@ -1745,10 +1745,11 @@ static BOOL DOHomeEntranceConsumed = NO;
         [self finishHomeEntrance];
         return;
     }
-    // A long deceleration and a small stagger keep the entrance calm, without bounce.
-    UICubicTimingParameters *timing = [[UICubicTimingParameters alloc]
-        initWithControlPoint1:CGPointMake(0.22, 0.72) controlPoint2:CGPointMake(0.26, 1.0)];
-    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:1.65 timingParameters:timing];
+    // Borrow the subtle overshoot of ios26-27-anims' home-gesture position spring.
+    // The timing here is for our own glass entrance, not the system icon transition.
+    UISpringTimingParameters *timing = [[UISpringTimingParameters alloc]
+        initWithDampingRatio:0.8 initialVelocity:CGVectorMake(0.0, 0.0)];
+    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.80 timingParameters:timing];
     self.homeEntranceAnimator = animator;
     NSArray<NSNumber *> *delays = @[@0.0, @0.04, @0.10, @0.12, @0.18, @0.24];
     for (NSUInteger i = 0; i < self.homeEntranceViews.count; i++) {

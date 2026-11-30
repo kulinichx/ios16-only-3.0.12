@@ -34,6 +34,26 @@ function fingerprint(source) {
   return crypto.createHash('sha256').update(normalized).digest('hex');
 }
 
+test('glass home springs into place once without changing the reduced-motion or interruption paths', () => {
+  const source = main.replace(/\r\n/g, '\n');
+  const prepare = section(source, '- (void)prepareHomeEntrance\n{', '- (void)startHomeEntranceIfReady\n{');
+  const start = section(source, '- (void)startHomeEntranceIfReady\n{', '- (void)finishHomeEntrance\n{');
+  const finish = section(source, '- (void)finishHomeEntrance\n{', '- (void)viewWillAppear:');
+  const motionDisabled = /UIAccessibilityIsReduceMotionEnabled\(\) \|\| NSProcessInfo\.processInfo\.lowPowerModeEnabled/;
+  assert.match(prepare, /if \(DOHomeEntranceConsumed\) return;\s*DOHomeEntranceConsumed = YES;/);
+  assert.match(prepare, motionDisabled);
+  assert.deepEqual([...prepare.matchAll(/self\.(\w+)\.transform = CGAffineTransformMakeTranslation/g)].map(m => m[1]),
+    ['homeEntranceHeader', 'homeEntranceLeftColumn', 'homeEntranceRightColumn', 'jailbreakBtn']);
+  assert.match(start, /scene\.activationState != UISceneActivationStateForegroundActive/);
+  assert.match(start, motionDisabled);
+  assert.match(start, /UISpringTimingParameters alloc\]\s*initWithDampingRatio:0\.8 initialVelocity:CGVectorMake\(0\.0, 0\.0\)/);
+  assert.match(start, /initWithDuration:0\.80 timingParameters:timing/);
+  assert.match(start, /delayFactor:delays\[i\]\.doubleValue/);
+  assert.match(start, /addCompletion:.*\[weakSelf finishHomeEntrance\]/);
+  assert.match(finish, /\[animator stopAnimation:YES\]/);
+  assert.match(finish, /customGlassAvatarHiddenOffset[\s\S]*?CGAffineTransformIdentity;\s*view\.alpha = self\.homeEntranceAlphas\[i\]\.doubleValue/);
+});
+
 test('homepage action wiring preserves the baseline except for the removed A8-only notice', () => {
   // The iOS 16 projection removes only the A8 CPU lookup and notice append.
   assert.equal(
